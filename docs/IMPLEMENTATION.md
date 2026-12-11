@@ -273,7 +273,7 @@ Four surfaces render the registry:
 can't tell which run is calling, so endpoint calls are attributed to **the run in progress** (one
 real run at a time), and to `mcp:unknown` otherwise.
 
-## 8. LLM client (`server/llm/`)
+## 8. LLM client (`server/src/llm/`)
 
 ### 8.1 One call
 
