@@ -18,6 +18,8 @@ async function setup(steps: Parameters<typeof fakeLlm>[0], maxRounds = 30) {
   const fake = await fakeLlm(steps)
   close.push(fake.close)
   const ctx = makeContext()
+  // 05:00 Paris on the run's day: before notify_at, so a finished run stays READY whatever the real clock says.
+  ctx.now = () => new Date('2026-11-04T04:00:00Z')
   process.env.LOOP_TOKEN = 'loop'
   const svc = makeServices(ctx)
   const app = await buildApp(ctx, svc)

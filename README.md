@@ -8,7 +8,7 @@ brief is waiting in the app and a push notification tells you so.
 
 > *Aube* is French for "dawn": the brief is ready at first light.
 
-> Status: **v1.2.1** (fix: a run longer than 5 min no longer fails with `UND_ERR_HEADERS_TIMEOUT`; `llm.timeout_s` is the only limit), image `ghcr.io/worph/aube:1.2.1` (amd64 + arm64). The model is in
+> Status: **v1.2.2** (fix: a run longer than 5 min no longer fails with `UND_ERR_HEADERS_TIMEOUT`; `llm.timeout_s` is the only limit), image `ghcr.io/worph/aube:1.2.2` (amd64 + arm64). The model is in
 > [`docs/ARCHITECTURE.md`](./docs/ARCHITECTURE.md), the build notes in
 > [`docs/IMPLEMENTATION.md`](./docs/IMPLEMENTATION.md), and the commands in [`CLAUDE.md`](./CLAUDE.md).
 
