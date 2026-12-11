@@ -140,8 +140,11 @@ export const chatTools = [
       if (referencedVars(candidate).length) return error('a candidate llm object cannot hold ${VAR} references; save it with settings_save and test it with no arguments')
       const configured = interpolate(t.ctx.config.raw().llm)
       const l = { ...configured, ...candidate } as AubeConfig['llm']
-      // The configured key goes only to the configured endpoint.
-      if (l.base_url !== configured.base_url && !('api_key' in candidate)) l.api_key = ''
+      // The configured key and extra_body (both ${VAR}-resolved) go only to the configured endpoint.
+      if (l.base_url !== configured.base_url) {
+        if (!('api_key' in candidate)) l.api_key = ''
+        l.extra_body = (candidate.extra_body ?? {}) as AubeConfig['llm']['extra_body']
+      }
       return json(await probe({ baseUrl: l.base_url, apiKey: l.api_key, model: l.model, timeoutS: Math.min(l.timeout_s, 60), extraBody: l.extra_body }))
     },
   }),
