@@ -1,13 +1,13 @@
 import { z } from 'zod'
-import { ConnectionSchema, type AubeConfig } from '@aube/shared'
+import { ConnectionSchema, type AubeConfig, type Connection } from '@aube/shared'
 import { validate } from '../config/store.js'
-import { interpolate, missingVars } from '../config/interpolate.js'
+import { interpolate, missingVars, referencedVars } from '../config/interpolate.js'
 import { complete } from '../llm/client.js'
 import { probe } from '../llm/client.js'
 import { discoverCatalogue, listTools, looksLikeBeacon } from '../mcp/client.js'
 import { currentPrompt, getPromptVersion, listPromptVersions, savePrompt } from '../prompt/store.js'
 import { RunBusy } from '../run/runner.js'
-import { defineTool, error, json, text } from './registry.js'
+import { defineTool, error, json, text, type ToolContext } from './registry.js'
 
 /** Chat tools (ARCHITECTURE §6.4): also served by the admin MCP endpoint; never by the run's endpoint or tool loop. */
 
@@ -39,6 +39,22 @@ function lineSummary(before: string, after: string): string {
   const removed = before.split('\n').filter((l) => !b.has(l) && l.trim())
   const added = after.split('\n').filter((l) => !a.has(l) && l.trim())
   return [...removed.map((l) => `- ${l}`), ...added.map((l) => `+ ${l}`)].join('\n') || '(no change)'
+}
+
+/**
+ * The connection a test tool probes: a configured one by name (its `${VAR}` references resolved), or
+ * a caller-supplied candidate taken literally. A candidate never resolves `${VAR}` (that would send a
+ * server secret to a target the caller chose) and is never a stdio command (that would run it here).
+ */
+function connectionToProbe(name: string | undefined, connection: Connection | undefined, t: ToolContext): Connection | string {
+  if (connection) {
+    if (connection.transport === 'stdio') return 'a candidate stdio connection cannot be tested here; save it in Settings and test it by name'
+    if (referencedVars(connection).length) return 'a candidate connection cannot hold ${VAR} references; save it in Settings and test it by name'
+    return connection
+  }
+  const conn = name ? t.ctx.config.raw().connections[name] : undefined
+  if (!conn) return name ? `no connection named "${name}"` : 'give a connection name or a connection object'
+  return interpolate(conn)
 }
 
 export const chatTools = [
@@ -117,9 +133,15 @@ export const chatTools = [
     description: 'Probe the configured LLM endpoint (or a candidate given as a partial llm object): list models, then a one-word completion.',
     input: { llm: z.record(z.unknown()).optional() },
     scope: ['chat'],
-    writes: false,
+    // It sends the LLM bearer to a URL: guarded like a write while a run is in progress (§6.4).
+    writes: true,
     handler: async ({ llm }, t) => {
-      const l = interpolate({ ...t.ctx.config.raw().llm, ...(llm ?? {}) } as AubeConfig['llm'])
+      const candidate = llm ?? {}
+      if (referencedVars(candidate).length) return error('a candidate llm object cannot hold ${VAR} references; save it with settings_save and test it with no arguments')
+      const configured = interpolate(t.ctx.config.raw().llm)
+      const l = { ...configured, ...candidate } as AubeConfig['llm']
+      // The configured key goes only to the configured endpoint.
+      if (l.base_url !== configured.base_url && !('api_key' in candidate)) l.api_key = ''
       return json(await probe({ baseUrl: l.base_url, apiKey: l.api_key, model: l.model, timeoutS: Math.min(l.timeout_s, 60), extraBody: l.extra_body }))
     },
   }),
@@ -129,11 +151,12 @@ export const chatTools = [
     description: 'Probe an MCP connection: a configured one by name, or a candidate {transport, url, via}. Lists its tools and says whether it is a Beacon.',
     input: { name: z.string().optional(), connection: ConnectionSchema.optional() },
     scope: ['chat'],
-    writes: false,
+    // It reaches out to a caller-chosen target: guarded like a write while a run is in progress (§6.4).
+    writes: true,
     handler: async ({ name, connection }, t) => {
-      const conn = connection ?? (name ? t.ctx.config.raw().connections[name] : undefined)
-      if (!conn) return error(name ? `no connection named "${name}"` : 'give a connection name or a connection object')
-      const tools = await listTools(interpolate(conn))
+      const conn = connectionToProbe(name, connection, t)
+      if (typeof conn === 'string') return error(conn)
+      const tools = await listTools(conn)
       return json({ ok: true, beacon: looksLikeBeacon(tools), tools: tools.map((x) => x.name) })
     },
   }),
@@ -143,11 +166,12 @@ export const chatTools = [
     description: 'List the servers and tools behind a Beacon (a configured connection by name, or a candidate connection).',
     input: { name: z.string().optional(), connection: ConnectionSchema.optional() },
     scope: ['chat'],
-    writes: false,
+    // It reaches out to a caller-chosen target: guarded like a write while a run is in progress (§6.4).
+    writes: true,
     handler: async ({ name, connection }, t) => {
-      const conn = connection ?? (name ? t.ctx.config.raw().connections[name] : undefined)
-      if (!conn) return error(name ? `no connection named "${name}"` : 'give a connection name or a connection object')
-      const cat = await discoverCatalogue(interpolate(conn))
+      const conn = connectionToProbe(name, connection, t)
+      if (typeof conn === 'string') return error(conn)
+      const cat = await discoverCatalogue(conn)
       return text(cat.servers.map((s) => `## ${s.name}\n${s.tools.map((x) => `- ${x.name}${x.description ? ` — ${x.description.slice(0, 120)}` : ''}`).join('\n')}`).join('\n\n'))
     },
   }),
