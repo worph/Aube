@@ -1,4 +1,6 @@
+import { Agent, getGlobalDispatcher, setGlobalDispatcher } from 'undici'
 import { afterEach, describe, expect, it } from 'vitest'
+import { classifyThrown } from '../src/llm/client.js'
 import { briefView, dayRunId, getRun, hasPhaseRun } from '../src/run/store.js'
 import { makeServices } from '../src/services.js'
 import { fakeLlm, validAnswer, type Step } from './fake-llm.js'
@@ -111,6 +113,25 @@ describe('nightly run', () => {
     expect(r.failureClass).toBe('error')
     expect(r.failureText).toMatch(/no answer within/)
     expect(fake.requests).toHaveLength(2)
+  })
+
+  it('waits for slow headers up to timeout_s, not the default dispatcher limit', async () => {
+    // Stand-in for Node's 300 s headersTimeout: a global dispatcher that gives up after 200 ms
+    // (undici's timers are coarse, ~1 s, hence a delay well past it).
+    const before = getGlobalDispatcher()
+    setGlobalDispatcher(new Agent({ headersTimeout: 200 }))
+    closers.push(async () => setGlobalDispatcher(before))
+    const { run, fake } = await setup([{ delayMs: 2500, content: validAnswer() }], { timeout_s: 10 })
+    const { run: r } = await run()
+    expect(r.status).toBe('READY')
+    expect(fake.requests).toHaveLength(1)
+  })
+
+  it('classifies a headers timeout as a slow endpoint, not an unreachable one', () => {
+    const err = Object.assign(new TypeError('fetch failed'), { cause: { code: 'UND_ERR_HEADERS_TIMEOUT' } })
+    const e = classifyThrown(err, 1800_000)
+    expect(e.cls).toBe('error')
+    expect(e.message).toMatch(/stopped answering/)
   })
 
   it('fails as unreachable with no endpoint', async () => {

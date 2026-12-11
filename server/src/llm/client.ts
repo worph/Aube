@@ -6,6 +6,16 @@
  * Touchstone's `AUTH_RE` (src/server/runner/agent.ts) is the list of ways they say it.
  */
 
+import { Agent, fetch } from 'undici'
+
+/**
+ * `llm.timeout_s` is the only time limit on a call. Node's default dispatcher gives up after 300 s
+ * without response headers, and a non-streaming backend sends none until the whole answer (tool
+ * rounds included) is done: a run past 5 minutes died with UND_ERR_HEADERS_TIMEOUT. So the calls
+ * use their own dispatcher with undici's timeouts off; the AbortSignal enforces `timeout_s`.
+ */
+const dispatcher = new Agent({ headersTimeout: 0, bodyTimeout: 0 })
+
 export type FailureClass = 'auth' | 'unreachable' | 'busy' | 'error' | 'parse-failed'
 
 export class LlmError extends Error {
@@ -82,11 +92,13 @@ function classifyStatus(status: number): FailureClass {
   return 'error'
 }
 
-function classifyThrown(err: unknown, timeoutMs: number): LlmError {
+export function classifyThrown(err: unknown, timeoutMs: number): LlmError {
   if (err instanceof LlmError) return err
   const e = err as Error & { cause?: { code?: string } }
   if (e?.name === 'TimeoutError' || e?.name === 'AbortError') return new LlmError(`no answer within ${Math.round(timeoutMs / 1000)} s`, 'error')
   const code = e?.cause?.code ?? ''
+  // The endpoint answered the connection but went quiet: slow, not unreachable.
+  if (/UND_ERR_(HEADERS|BODY)_TIMEOUT/.test(code)) return new LlmError(`the endpoint stopped answering: ${e?.message ?? String(err)} (${code})`, 'error')
   const msg = `${e?.message ?? String(err)}${code ? ` (${code})` : ''}`
   if (/ECONNREFUSED|ENOTFOUND|EAI_AGAIN|EHOSTUNREACH|ECONNRESET/.test(code) || /fetch failed/i.test(e?.message ?? ''))
     return new LlmError(`cannot reach the endpoint: ${msg}`, 'unreachable')
@@ -105,7 +117,7 @@ export async function complete(ep: LlmEndpoint, messages: ChatMessage[], opts: C
     ...(opts.maxTokens ? { max_tokens: opts.maxTokens } : {}),
   }
   const signal = opts.signal ? AbortSignal.any([opts.signal, AbortSignal.timeout(timeoutMs)]) : AbortSignal.timeout(timeoutMs)
-  let res: Response
+  let res: Awaited<ReturnType<typeof fetch>>
   try {
     res = await fetch(chatUrl(ep.baseUrl), {
       method: 'POST',
@@ -115,6 +127,7 @@ export async function complete(ep: LlmEndpoint, messages: ChatMessage[], opts: C
       },
       body: JSON.stringify(body),
       signal,
+      dispatcher,
     })
   } catch (err) {
     throw classifyThrown(err, timeoutMs)

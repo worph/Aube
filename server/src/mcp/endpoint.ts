@@ -81,7 +81,7 @@ function serve(app: FastifyInstance, ctx: AppContext, s: Surface) {
   }
 
   app.post(s.path, { preHandler: guard }, async (req, reply) => {
-    const server = new McpServer({ name: s.name, version: '1.2.0' }, { instructions: s.instructions })
+    const server = new McpServer({ name: s.name, version: '1.2.1' }, { instructions: s.instructions })
     const t = s.context()
     for (const tool of toolsFor(s.scope)) {
       server.registerTool(
