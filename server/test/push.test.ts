@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import webpush from 'web-push'
-import { addArtifact, createRun, pruneArtifacts, saveBrief, updateRun } from '../src/run/store.js'
+import { addArtifact, briefView, createRun, listArtifacts, pruneArtifacts, saveBrief, updateRun } from '../src/run/store.js'
 import { makeServices } from '../src/services.js'
 import { makeContext } from './helpers.js'
 
@@ -77,10 +77,11 @@ describe('retention', () => {
     const ctx = makeContext()
     const id = readyRun(ctx)
     addArtifact(ctx, id, 'raw_answer', 'old')
-    let clock = new Date(Date.now() + 31 * 86_400_000)
+    const clock = new Date(Date.now() + 31 * 86_400_000)
     ctx.now = () => clock
     addArtifact(ctx, id, 'raw_answer', 'new')
     expect(pruneArtifacts(ctx, 30)).toBe(1)
-    clock = new Date(clock)
+    expect(listArtifacts(ctx, id).map((a) => a.body)).toEqual(['new'])
+    expect(briefView(ctx, id)).toMatchObject({ headline: '3 meetings' })
   })
 })
