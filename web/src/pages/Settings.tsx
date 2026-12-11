@@ -388,7 +388,7 @@ function EndpointSection({ value, onChange }: { value: AubeConfig['mcp_endpoint'
       <pre className="mt-3 overflow-auto rounded bg-ink-100 p-2 text-xs dark:bg-ink-950">{`beaconify:
   environment:
     BEACONIFY_NAME: aube
-    BEACONIFY_UPSTREAM_URL: http://aube:8080/mcp
+    BEACONIFY_UPSTREAM_URL: http://aube-backend:8080/mcp
     BEACONIFY_AUTH: "Bearer \${AUBE_MCP_TOKEN}"`}</pre>
     </Card>
   )

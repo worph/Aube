@@ -414,9 +414,11 @@ Threads are append-only. "New conversation" starts a new thread and keeps the ol
 
 ## 11. Deployment shape
 
-Three services in one compose file: **AppShield** (published, the only way in) → **aube** (UI, API,
-scheduler, MCP endpoint; one SQLite file plus `data/memory/` and `data/master-prompt.md` on a
-volume) and **beaconify** (announces `aube` on the `pcs` network that Beacon probes). It is
+Four services in one compose file: **AppShield** (`aube`, published, the only way in) →
+**aube-backend** (UI, API, scheduler, MCP endpoints; one SQLite file plus `data/memory/` and
+`data/master-prompt.md` on a volume), and two **beaconify** sidecars on the `pcs` network that
+Beacon probes: `aube-mcp` (announces `aube`) and `aube-admin-mcp` (announces `aube-admin`, the
+admin endpoint of §6.4). It is
 packaged for the Yundera AppStore with an `x-casaos` block. Push and the PWA need the box's HTTPS
 subdomain.
 

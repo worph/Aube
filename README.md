@@ -96,7 +96,7 @@ model with no tools of its own, Aube runs the tool loop itself. See
 | Trello / Uptime Robot / Mealie / wger | their MCP servers, behind Beacon |
 | LLM | the backend's bearer token in Aube's `.env` (for `claude-code`: its `AUTH_PASSWORD`) |
 | Telegram and other add-ons | their MCP servers |
-| Access to the app | [AppShield](../AppShield) in front of Aube. Aube has no login of its own |
+| Access to the app | AppShield in front of Aube. Aube has no login of its own |
 
 ## Installing
 

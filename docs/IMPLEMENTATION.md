@@ -27,44 +27,48 @@ The same as Newsdesk and Touchstone, so code and habits carry over:
 
 ```
 aube/
-├── Apps/Aube/                 # store entry: compose (appshield + aube + beaconify), x-casaos, icons
+├── Apps/Aube/                 # store entry: compose (appshield + aube-backend + beaconify sidecars), x-casaos, icons
 ├── store.json
 ├── deploy/                    # Dockerfile, plain docker-compose.yml, config.example.yaml
 ├── docs/                      # ARCHITECTURE.md, IMPLEMENTATION.md
-├── shared/                    # types shared by server and web (brief, events, run, chat, api)
+├── shared/
+│   ├── src/                   # zod schemas and pure logic shared with the web: config, answer contract, day band layout
+│   └── test/
 ├── server/
-│   ├── index.ts               # boot: config → db → migrations → scheduler → http
-│   ├── config/                # load, validate, ${VAR} interpolation, atomic save
-│   ├── db/                    # drizzle schema + migrations
-│   ├── llm/
-│   │   ├── client.ts          # POST /v1/chat/completions, failure classification, usage
-│   │   ├── tool-loop.ts       # tool mode `aube`: function calling over the toolset + MCP connections
-│   │   └── extract.ts         # JSON extraction from text answers
-│   ├── mcp/
-│   │   ├── client.ts          # connection pool; direct vs beacon wrapping; probe (tools/list)
-│   │   ├── beacon.ts          # discovery: overview → servers/tools; federated names
-│   │   └── endpoint.ts        # Aube's MCP server (/mcp), renders the run toolset
-│   ├── tools/
-│   │   ├── registry.ts        # THE toolset: one definition per tool, `scope: run|chat`, `writes`
-│   │   ├── memory.ts          # memory_list/read/write/delete/history/restore
-│   │   ├── briefs.ts          # brief_list/get, run_now, run_preview
-│   │   ├── prompt.ts          # master prompt get/save/versions (chat only)
-│   │   ├── settings.ts        # settings get/save, connection_test, beacon_discover (chat only)
-│   │   └── backend.ts         # backend_ask (chat only)
-│   ├── memory/store.ts        # the folder: path guard, caps, journal
-│   ├── run/
-│   │   ├── messages.ts        # assembles the system + user messages
-│   │   ├── system.md          # the run's role and contract text, versioned in git
-│   │   ├── contract.ts        # zod: brief fields + per-event schema
-│   │   └── index.ts           # state machine, retry, raw-text and failure briefs
-│   ├── chat/                  # loop.ts, thread.ts, prompt.md (Touchstone's shape)
-│   ├── notify/                # push.ts, addons.ts, render (telegram-markdown, plain)
-│   ├── scheduler.ts
-│   └── routes/                # REST + SSE
-├── web/
-│   ├── pages/                 # Chat, MasterPrompt, Briefs, Settings
-│   └── components/            # DayBand, MemoryPanel, BriefView, …
-└── test/
+│   ├── drizzle/               # generated migrations (append-only)
+│   ├── src/
+│   │   ├── index.ts           # boot: config → db → migrations → scheduler → http
+│   │   ├── config/            # load, validate, ${VAR} interpolation, atomic save
+│   │   ├── db/                # drizzle schema
+│   │   ├── llm/
+│   │   │   ├── client.ts      # POST /v1/chat/completions, failure classification, usage
+│   │   │   ├── tool-loop.ts   # tool mode `aube`: function calling over the toolset + MCP connections
+│   │   │   └── extract.ts     # JSON extraction from text answers
+│   │   ├── mcp/
+│   │   │   ├── client.ts      # connection pool; direct vs beacon wrapping; probe (tools/list); Beacon discovery (discoverCatalogue)
+│   │   │   └── endpoint.ts    # Aube's MCP server (/mcp, /mcp/admin), renders the toolsets
+│   │   ├── tools/
+│   │   │   ├── registry.ts    # THE toolset: one definition per tool, `scope: run|chat|admin`, `writes`
+│   │   │   ├── memory.ts      # memory_list/read/write/delete/history/restore
+│   │   │   ├── briefs.ts      # brief_list/get
+│   │   │   ├── chat.ts        # prompt, settings, llm_test, connection_test, beacon_discover, backend_ask, run_preview, run_now
+│   │   │   ├── admin.ts       # aube_status, secrets, run_list/get, addon_test
+│   │   │   └── guide.ts       # aube_guide
+│   │   ├── memory/store.ts    # the folder: path guard, caps, journal
+│   │   ├── prompt/store.ts    # master prompt and its versions
+│   │   ├── prompts/           # run-system.md (the run's role and contract text, versioned in git), chat.md, guide.md
+│   │   ├── run/
+│   │   │   ├── messages.ts    # assembles the system + user messages
+│   │   │   ├── runner.ts      # state machine, retry, raw-text and failure briefs
+│   │   │   └── store.ts       # runs, briefs, events and blocks
+│   │   ├── chat/              # loop.ts, thread.ts, status.ts (Touchstone's shape)
+│   │   ├── notify/            # push.ts, addons.ts, render (telegram-markdown, plain)
+│   │   ├── scheduler.ts
+│   │   └── routes/            # REST + SSE
+│   └── test/
+└── web/src/
+    ├── pages/                 # Chat, MasterPrompt, Briefs, Settings
+    └── components/            # DayBand, MemoryPanel, BriefDisplay, …
 ```
 
 ## 3. Data on the volume
@@ -148,7 +152,7 @@ brief_events    run_id, idx, title, start_min, end_min, open_end, all_day, locat
 brief_blocks    run_id, idx, title, kind, start_min, end_min, open_end, crosses_midnight,
                 overlaps_event (bool, computed at store time)
 memory_journal  id, path, action (write|delete|restore), before_blob, after_blob, by, run_id, at
-prompt_versions id, body, saved_at, saved_by (ui|chat), note
+prompt_versions id, body, saved_at, saved_by (ui|chat|mcp|boot), note
 chat_threads    id, created_at, last_at
 chat_messages   id, thread_id, role (user|assistant|tool), body, tool, args, result, at
 notify_sends    run_id, channel (push|addon:<name>), status, error, at
@@ -164,7 +168,7 @@ push_subs       endpoint, keys_json, user_agent, created_at, last_ok_at
 - Retention: `run_artifacts` for 30 days. Briefs, events, prompt versions and the journal are kept
   forever (they're small).
 
-## 5. The answer contract (`server/run/contract.ts`)
+## 5. The answer contract (`shared/src/contract.ts`)
 
 ```ts
 const Time = z.string().regex(/^([01]\d|2[0-4]):[0-5]\d$/);       // HH:MM, local, 24:00 allowed as an end
@@ -207,7 +211,7 @@ Normalisation of events and blocks, after `Event.parse` / `Block.parse` per item
 - Each block gets `overlaps_event` if it intersects a timed event. The band outlines it, so a clash
   between the plan and something fixed is visible. It's not an error.
 
-## 6. Memory store (`server/memory/store.ts`)
+## 6. Memory store (`server/src/memory/store.ts`)
 
 - The root is `data/memory/`. Every path argument goes through `resolveInside(root, p)`: normalise,
   reject absolute paths, `..`, NUL and symlinks (`lstat` the target and each parent), and allow
@@ -221,7 +225,7 @@ Normalisation of events and blocks, after `Event.parse` / `Block.parse` per item
   auto-editing a file the user may have curated.
 - `memory_read` on an image returns an MCP `image` content block.
 
-## 7. Tools (`server/tools/registry.ts`)
+## 7. Tools (`server/src/tools/registry.ts`)
 
 ```ts
 interface AubeTool<A> {
@@ -245,7 +249,7 @@ interface AubeTool<A> {
 | `run_now` | | ✓ | ✓ |
 | `prompt_get`, `prompt_versions` | | ✓ | |
 | `prompt_save` | | ✓ | ✓ (diff) |
-| `settings_get`, `connection_test`, `beacon_discover` | | ✓ | |
+| `settings_get`, `llm_test`, `connection_test`, `beacon_discover` | | ✓ | |
 | `settings_save` | | ✓ | ✓ |
 | `backend_ask` | | ✓ | |
 | `secrets_list`, `run_list`, `run_get`, `aube_status` | | admin only | |
@@ -304,7 +308,7 @@ round (`{say, call}`), parsed by `extract.ts`. This keeps the chat backend-agnos
 `backend`-mode backend that has its own tools, the chat prompt asks it to answer from what it is
 given and choose one Aube tool. `backend_ask` is the explicit way to let it use its own tools.
 
-## 9. Run messages (`server/run/system.md`, `messages.ts`)
+## 9. Run messages (`server/src/prompts/run-system.md`, `server/src/run/messages.ts`)
 
 The **system** message is versioned in git, and its hash is stored per run next to the master
 prompt version, so a change in briefs can be traced to either one. It contains:
@@ -420,8 +424,9 @@ notification. A typed URL lands on the Chat.
 - `deploy/Dockerfile`: multi-stage `node:22-slim`, buildx for amd64 + arm64 (the store requires
   both). Image `rg.fr-par.scw.cloud/aptero/aube:<version>`. Release: tag, then bump
   `Apps/Aube/docker-compose.yml`.
-- Compose: `user: ${PUID}:${PGID}`, `TZ`, volume `/DATA/AppData/aube/data:/app/data`. The README
-  warns that without `PUID`/`PGID`, `user:` expands to `:` (Touchstone hit this).
+- Compose: `user: ${PUID}:${PGID}`, `TZ`, volume `/DATA/AppData/aube/:/data` (the image sets
+  `AUBE_DATA_DIR=/data`; the plain compose mounts `./data:/data`). Without `PUID`/`PGID`, `user:`
+  expands to `:` (Touchstone hit this).
 - First boot: write `config.yaml` from the example, `master-prompt.md` from a starter template,
   `memory/MEMORY.md`, `vapid.json`, and generate `AUBE_MCP_TOKEN` if it's unset.
 
