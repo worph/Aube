@@ -223,7 +223,7 @@ x-compose-app:
 
       Everything Aube keeps lives in `AppData/aube/`: `config.yaml`, `master-prompt.md`, the `memory/` folder and `aube.db` (plus `gate/`, the AppShield gate's sign-in sessions).
   folders:
-    - path: /DATA/AppData/$AppID/gate
+    - path: /DATA/AppData/aube/gate
       user: "0"
       group: "0"
     - path: /DATA/AppData/aube
