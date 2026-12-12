@@ -17,10 +17,6 @@ import type { Connection } from '@aube/shared'
  * stale pooled session failing on the one call that mattered is the worse trade.
  */
 
-export interface NamedConnection extends Connection {
-  name: string
-}
-
 export class McpError extends Error {
   constructor(
     message: string,
@@ -195,10 +191,4 @@ export async function discoverCatalogue(conn: Connection): Promise<Catalogue> {
   }
   const overview = await callTool({ ...conn, via: 'direct' }, 'overview', {}, { timeoutMs: 30_000 })
   return { kind: 'beacon', servers: parseOverviewTools(overview.text), discoveredAt }
-}
-
-/** `server__tool` → `server`. */
-export function serverOf(toolName: string): string | undefined {
-  const i = toolName.indexOf('__')
-  return i > 0 ? toolName.slice(0, i) : undefined
 }

@@ -117,6 +117,3 @@ export function literalSecrets(cfg: unknown): string[] {
   for (const p of SECRET_PATHS) walk(cfg, p, [])
   return found
 }
-
-/** Template variables available to add-on args. */
-export const ADDON_VARS = ['content', 'headline', 'title', 'url', 'date'] as const
