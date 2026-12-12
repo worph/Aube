@@ -75,6 +75,7 @@ export class PushService {
           await webpush.sendNotification({ endpoint: s.endpoint, keys: JSON.parse(s.keysJson) }, JSON.stringify(payload), {
             vapidDetails: { subject, publicKey, privateKey },
             TTL: 12 * 3600,
+            timeout: 30_000,
           })
           sent++
           this.ctx.db.update(schema.pushSubs).set({ lastOkAt: this.ctx.now().toISOString() }).where(eq(schema.pushSubs.endpoint, s.endpoint)).run()
