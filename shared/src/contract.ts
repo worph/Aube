@@ -105,7 +105,7 @@ function span(start: string, end: string | undefined): { startMin: number; endMi
   const startMin = toMinutes(start)
   if (!end) return { startMin, endMin: Math.min(startMin + DEFAULT_LENGTH_MIN, 1440), openEnd: true, crossesMidnight: startMin + DEFAULT_LENGTH_MIN > 1440 }
   const endMin = toMinutes(end)
-  if (endMin <= startMin) return { startMin, endMin: 1440, openEnd: false, crossesMidnight: endMin < startMin }
+  if (endMin < startMin) return { startMin, endMin: 1440, openEnd: false, crossesMidnight: true }
   return { startMin, endMin, openEnd: false, crossesMidnight: false }
 }
 

@@ -30,6 +30,18 @@ describe('answer contract', () => {
     expect(a.dropped).toBe(0)
   })
 
+  it('keeps an item whose end equals its start zero-length, not stretched to midnight', () => {
+    const r = parseAnswer({
+      ...base,
+      events: [{ start: '10:00', end: '10:00', title: 'Reminder' }],
+      blocks: [{ start: '15:00', end: '16:00', title: 'Gym', kind: 'sport' }],
+    })
+    expect(r.ok).toBe(true)
+    if (!r.ok) return
+    expect(r.answer.events[0]).toMatchObject({ startMin: 600, endMin: 600, openEnd: false, crossesMidnight: false })
+    expect(r.answer.blocks[0]).toMatchObject({ startMin: 900, endMin: 960, overlapsEvent: false })
+  })
+
   it('drops bad items without failing the brief, and collapses duplicates', () => {
     const r = parseAnswer({
       ...base,
