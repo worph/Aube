@@ -73,7 +73,8 @@ export class Scheduler {
     this.fire('evening', this.tomorrow())
   }
 
-  private fire(phase: RunPhase, date: string): void {
+  /** Starts the run if it is due; returns its id when one was started. */
+  private fire(phase: RunPhase, date: string): number | undefined {
     if (hasPhaseRun(this.ctx, date, phase)) return
     // Not configured is not a failure: a fresh install should not greet you with a failure brief.
     if (!this.ctx.config.get().llm.base_url) {
@@ -81,7 +82,7 @@ export class Scheduler {
       return
     }
     try {
-      this.runner.start('scheduled', date, phase)
+      return this.runner.start('scheduled', date, phase)
     } catch (err) {
       if (!(err instanceof RunBusy)) throw err
       this.ctx.log(`scheduled ${phase} run skipped: ${err.message}`)
@@ -97,14 +98,24 @@ export class Scheduler {
     const now = this.ctx.now()
     const date = this.today()
     const log = (what: string) => cfg.llm.base_url && this.ctx.log(`catch-up: ${what}, starting one`)
+    let morning: number | undefined
     if (cfg.morning_run && now >= atLocal(date, cfg.run_at, cfg.timezone) && !hasPhaseRun(this.ctx, date, 'morning')) {
       log(`no morning run yet for ${date}`)
-      this.fireRun()
+      morning = this.fire('morning', date)
     }
     // Past evening_at, before midnight (the next day's evening_at is still to come).
-    if (cfg.evening_at && now >= atLocal(date, cfg.evening_at, cfg.timezone) && !hasPhaseRun(this.ctx, this.tomorrow(), 'evening')) {
-      log(`no evening preview yet for ${this.tomorrow()}`)
-      this.fireEvening()
+    const tomorrow = this.tomorrow()
+    if (cfg.evening_at && now >= atLocal(date, cfg.evening_at, cfg.timezone) && !hasPhaseRun(this.ctx, tomorrow, 'evening')) {
+      log(`no evening preview yet for ${tomorrow}`)
+      // One real run at a time: a morning catch-up just started goes first, the preview after it.
+      const pending = morning !== undefined ? this.runner.finished.get(morning) : undefined
+      if (pending) {
+        void pending
+          .then(() => this.fire('evening', tomorrow))
+          .catch((err) => this.ctx.log(`catch-up: evening preview for ${tomorrow} not started: ${(err as Error).message}`))
+      } else {
+        this.fire('evening', tomorrow)
+      }
     }
     if (now >= atLocal(date, cfg.notify_at, cfg.timezone)) this.notifier.notifyDue(date)
   }

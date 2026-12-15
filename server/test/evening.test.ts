@@ -72,6 +72,16 @@ describe('evening preview', () => {
     expect(fake.requests).toHaveLength(1)
   })
 
+  it('catches up on the evening preview after a missed morning run too', async () => {
+    const { ctx, svc, fake, settle, setClock } = await setup([{ content: validAnswer() }, { content: eveningAnswer() }])
+    setClock(new Date('2026-11-03T21:30:00Z')) // 22:30, missed both the morning run and the 21:00 job
+    svc.scheduler.catchUp()
+    await settle()
+    expect(hasPhaseRun(ctx, '2026-11-03', 'morning')).toBe(true)
+    expect(hasPhaseRun(ctx, '2026-11-04', 'evening')).toBe(true)
+    expect(fake.requests).toHaveLength(2)
+  })
+
   it('keeps the morning run off when morning_run is false, and does not notify twice', async () => {
     const { ctx, svc, fake, settle, setClock } = await setup([{ content: eveningAnswer() }], { morning_run: false })
     svc.scheduler.fireEvening()
