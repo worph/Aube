@@ -109,17 +109,13 @@ function span(start: string, end: string | undefined): { startMin: number; endMi
   return { startMin, endMin, openEnd: false, crossesMidnight: false }
 }
 
-/** Validate an already-extracted JSON value against the contract and normalise its day band. */
-export function parseAnswer(value: unknown): ParseResult {
-  const r = BriefSchema.safeParse(value)
-  if (!r.success) return { ok: false, errors: r.error.issues.map((i) => `${i.path.join('.') || '(root)'}: ${i.message}`) }
-  const b = r.data
+/** Validate events one by one: a bad one is dropped and counted, a repeated one is skipped. */
+function normaliseEvents(raw: unknown[]): { items: NormEvent[]; dropped: number } {
+  const items: NormEvent[] = []
+  const seen = new Set<string>()
   let dropped = 0
-
-  const events: NormEvent[] = []
-  const seenEvents = new Set<string>()
-  for (const raw of b.events ?? []) {
-    const e = EventSchema.safeParse(raw)
+  for (const r of raw) {
+    const e = EventSchema.safeParse(r)
     if (!e.success) {
       dropped++
       continue
@@ -132,16 +128,20 @@ export function parseAnswer(value: unknown): ParseResult {
     if (v.location) ev.location = v.location
     if (v.source) ev.source = v.source
     const key = `${ev.title}|${ev.startMin}|${ev.endMin}|${ev.allDay}`
-    if (seenEvents.has(key)) continue
-    seenEvents.add(key)
-    events.push(ev)
+    if (seen.has(key)) continue
+    seen.add(key)
+    items.push(ev)
   }
+  return { items, dropped }
+}
 
-  const timed = events.filter((e) => !e.allDay)
-  const blocks: NormBlock[] = []
-  const seenBlocks = new Set<string>()
-  for (const raw of b.blocks ?? []) {
-    const p = BlockSchema.safeParse(raw)
+/** Validate blocks one by one, as events; each is marked when it overlaps a timed event. */
+function normaliseBlocks(raw: unknown[], timed: NormEvent[]): { items: NormBlock[]; dropped: number } {
+  const items: NormBlock[] = []
+  const seen = new Set<string>()
+  let dropped = 0
+  for (const r of raw) {
+    const p = BlockSchema.safeParse(r)
     if (!p.success) {
       dropped++
       continue
@@ -150,18 +150,34 @@ export function parseAnswer(value: unknown): ParseResult {
     const s = span(v.start, v.end)
     const kind = (BLOCK_KINDS as readonly string[]).includes(v.kind ?? '') ? (v.kind as BlockKind) : 'other'
     const key = `${v.title}|${s.startMin}|${s.endMin}`
-    if (seenBlocks.has(key)) continue
-    seenBlocks.add(key)
+    if (seen.has(key)) continue
+    seen.add(key)
     const overlapsEvent = timed.some((e) => e.startMin! < s.endMin && s.startMin < e.endMin!)
-    blocks.push({ title: v.title, kind, ...s, overlapsEvent })
+    items.push({ title: v.title, kind, ...s, overlapsEvent })
   }
+  return { items, dropped }
+}
 
-  let wakeUp: WakeUp | undefined
-  if (b.wake_up !== undefined && b.wake_up !== null) {
-    const w = WakeUpSchema.safeParse(b.wake_up)
-    if (w.success) wakeUp = { time: w.data.time, timeMin: toMinutes(w.data.time), ...(w.data.reason ? { reason: w.data.reason } : {}) }
-    else dropped++
-  }
+/** Validate the optional wake-up: a bad one is dropped and counted. */
+function normaliseWakeUp(raw: unknown): { wakeUp?: WakeUp; dropped: number } {
+  if (raw === undefined || raw === null) return { dropped: 0 }
+  const w = WakeUpSchema.safeParse(raw)
+  if (!w.success) return { dropped: 1 }
+  return { wakeUp: { time: w.data.time, timeMin: toMinutes(w.data.time), ...(w.data.reason ? { reason: w.data.reason } : {}) }, dropped: 0 }
+}
+
+/** Validate an already-extracted JSON value against the contract and normalise its day band. */
+export function parseAnswer(value: unknown): ParseResult {
+  const r = BriefSchema.safeParse(value)
+  if (!r.success) return { ok: false, errors: r.error.issues.map((i) => `${i.path.join('.') || '(root)'}: ${i.message}`) }
+  const b = r.data
+
+  const events = normaliseEvents(b.events ?? [])
+  const blocks = normaliseBlocks(
+    b.blocks ?? [],
+    events.items.filter((e) => !e.allDay),
+  )
+  const { wakeUp, dropped: droppedWakeUp } = normaliseWakeUp(b.wake_up)
 
   return {
     ok: true,
@@ -171,10 +187,10 @@ export function parseAnswer(value: unknown): ParseResult {
       markdown: b.brief_markdown,
       sources: b.sources ?? [],
       ...(b.memory_notes ? { memoryNotes: b.memory_notes } : {}),
-      events: events.sort((a, z) => (a.startMin ?? -1) - (z.startMin ?? -1)),
-      blocks: blocks.sort((a, z) => a.startMin - z.startMin),
+      events: events.items.sort((a, z) => (a.startMin ?? -1) - (z.startMin ?? -1)),
+      blocks: blocks.items.sort((a, z) => a.startMin - z.startMin),
       ...(wakeUp ? { wakeUp } : {}),
-      dropped,
+      dropped: events.dropped + blocks.dropped + droppedWakeUp,
     },
   }
 }

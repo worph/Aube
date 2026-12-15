@@ -143,26 +143,42 @@ export async function complete(ep: LlmEndpoint, messages: ChatMessage[], opts: C
     const cls = AUTH_RE.test(detail) ? 'auth' : classifyStatus(res.status)
     throw new LlmError(`HTTP ${res.status}: ${detail}`, cls, res.status)
   }
+  return parseCompletion(text, res.status)
+}
+
+/** Decode a 2xx answer body into a `Completion`; an unusable one is an `LlmError` with that status. */
+function parseCompletion(text: string, status: number): Completion {
   let json: any
   try {
     json = JSON.parse(text)
   } catch {
-    throw new LlmError(`answer is not JSON: ${text.slice(0, 200)}`, 'error', res.status)
+    throw new LlmError(`answer is not JSON: ${text.slice(0, 200)}`, 'error', status)
   }
   if (json?.error) {
     const detail = errorMessageOf(text) ?? 'error'
-    throw new LlmError(detail, AUTH_RE.test(detail) ? 'auth' : 'error', res.status)
+    throw new LlmError(detail, AUTH_RE.test(detail) ? 'auth' : 'error', status)
   }
   const choice = json?.choices?.[0]
-  if (!choice) throw new LlmError('answer has no choices', 'error', res.status)
+  if (!choice) throw new LlmError('answer has no choices', 'error', status)
   const msg = choice.message ?? {}
-  const content = typeof msg.content === 'string' ? msg.content : Array.isArray(msg.content) ? msg.content.map((p: any) => p?.text ?? '').join('') : ''
+  const content = contentOf(msg.content)
   const toolCalls: ToolCall[] = Array.isArray(msg.tool_calls) ? msg.tool_calls : []
-  if (!content.trim() && toolCalls.length === 0) throw new LlmError('empty answer', 'error', res.status)
-  const usage = json.usage
-    ? { input: Number(json.usage.prompt_tokens ?? json.usage.input_tokens ?? 0), output: Number(json.usage.completion_tokens ?? json.usage.output_tokens ?? 0) }
-    : undefined
+  if (!content.trim() && toolCalls.length === 0) throw new LlmError('empty answer', 'error', status)
+  const usage = usageOf(json.usage)
   return { content, toolCalls, ...(usage ? { usage } : {}), ...(choice.finish_reason ? { finishReason: choice.finish_reason } : {}) }
+}
+
+/** A message's content as text: a string, or the text parts of a content array joined. */
+function contentOf(content: unknown): string {
+  if (typeof content === 'string') return content
+  if (Array.isArray(content)) return content.map((p: any) => p?.text ?? '').join('')
+  return ''
+}
+
+/** Token usage under either naming (`prompt_tokens`/`completion_tokens` or `input_tokens`/`output_tokens`). */
+function usageOf(usage: any): Usage | undefined {
+  if (!usage) return undefined
+  return { input: Number(usage.prompt_tokens ?? usage.input_tokens ?? 0), output: Number(usage.completion_tokens ?? usage.output_tokens ?? 0) }
 }
 
 function errorMessageOf(text: string): string | undefined {
