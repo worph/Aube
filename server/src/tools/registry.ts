@@ -1,5 +1,4 @@
 import { z } from 'zod'
-import { zodToJsonSchema } from 'zod-to-json-schema'
 import type { ContentBlock } from '../mcp/client.js'
 import type { AppContext } from '../context.js'
 import type { Services } from '../services.js'
@@ -86,7 +85,7 @@ export function validateArgs(tool: AubeTool, args: unknown): { ok: true; data: R
 }
 
 export function jsonSchemaOf(tool: AubeTool): Record<string, unknown> {
-  const { $schema: _s, ...schema } = zodToJsonSchema(z.object(tool.input)) as Record<string, unknown>
+  const { $schema: _s, ...schema } = z.toJSONSchema(z.object(tool.input).strict(), { target: 'draft-7', io: 'input', unrepresentable: 'any' }) as Record<string, unknown>
   return schema
 }
 

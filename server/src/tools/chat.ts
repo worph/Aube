@@ -113,7 +113,7 @@ export const chatTools = [
     title: 'Change settings',
     description:
       'Change the configuration with a partial object merged into the current one (null removes a key; a list such as addons is replaced whole). Example: {"llm":{"base_url":"http://claude-code:9091/v1","model":"sonnet"}} or {"notify_at":"07:30"}. Secrets must be ${VAR} references (set values with secret_set). Validated, and refused with the reason if invalid. Every key is explained in aube_guide topic settings.',
-    input: { patch: z.record(z.unknown()) },
+    input: { patch: z.record(z.string(), z.unknown()) },
     scope: ['chat'],
     writes: true,
     confirm: ({ patch }, t) => {
@@ -131,7 +131,7 @@ export const chatTools = [
     name: 'llm_test',
     title: 'Test the LLM endpoint',
     description: 'Probe the configured LLM endpoint (or a candidate given as a partial llm object): list models, then a one-word completion.',
-    input: { llm: z.record(z.unknown()).optional() },
+    input: { llm: z.record(z.string(), z.unknown()).optional() },
     scope: ['chat'],
     // It sends the LLM bearer to a URL: guarded like a write while a run is in progress (§6.4).
     writes: true,

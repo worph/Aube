@@ -25,7 +25,7 @@ export const RESULT_EXCERPT_CHARS = 4_000
 
 const Answer = z.object({
   say: z.string().default(''),
-  call: z.object({ tool: z.string().min(1), args: z.record(z.unknown()).default({}) }).nullable().default(null),
+  call: z.object({ tool: z.string().min(1), args: z.record(z.string(), z.unknown()).default({}) }).nullable().default(null),
 })
 
 const SHAPE = [

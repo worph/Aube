@@ -46,7 +46,7 @@ export function registerConfigRoutes(app: FastifyInstance, ctx: AppContext) {
   })
 
   const TestBody = z.discriminatedUnion('kind', [
-    z.object({ kind: z.literal('llm'), llm: z.record(z.unknown()).optional() }),
+    z.object({ kind: z.literal('llm'), llm: z.record(z.string(), z.unknown()).optional() }),
     z.object({ kind: z.literal('connection'), connection: ConnectionSchema }),
     z.object({ kind: z.literal('beacon'), connection: ConnectionSchema }),
     z.object({ kind: z.literal('addon'), addon: AddonSchema }),

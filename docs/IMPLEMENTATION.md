@@ -14,7 +14,7 @@ The same as Newsdesk and Touchstone, so code and habits carry over:
 | Runtime | **Node 22**, TypeScript (ESM, `strict`) | |
 | HTTP | **Fastify 5** | API, SSE for the chat, MCP endpoint, serves the SPA |
 | DB | **SQLite** via `better-sqlite3` + **drizzle-orm** | `data/aube.db`, WAL |
-| Validation | **zod** (+ `zod-to-json-schema` for function-calling tools) | |
+| Validation | **zod** 4 (its `z.toJSONSchema` for function-calling tools) | |
 | LLM | plain `fetch` against `/v1/chat/completions` | no SDK; one protocol |
 | MCP | **`@modelcontextprotocol/sdk`** | client (Beacon, add-ons, tool-mode `aube`) and server (Aube's endpoint) |
 | Scheduler | `croner` | timezone-aware, in-process |

@@ -14,10 +14,10 @@ export const ConnectionSchema = z
   .object({
     transport: z.enum(['http', 'stdio']).default('http'),
     url: z.string().optional(),
-    headers: z.record(z.string()).optional(),
+    headers: z.record(z.string(), z.string()).optional(),
     command: z.string().optional(),
     args: z.array(z.string()).optional(),
-    env: z.record(z.string()).optional(),
+    env: z.record(z.string(), z.string()).optional(),
     /** `beacon`: tools are namespaced `server__tool` and called through Beacon's `call` meta-tool. */
     via: z.enum(['direct', 'beacon']).default('direct'),
   })
@@ -35,7 +35,7 @@ export const AddonSchema = z.object({
   tool: z.string().min(1),
   mode: z.enum(['headline', 'full']).default('headline'),
   format: z.enum(['telegram-markdown', 'plain']).default('plain'),
-  args: z.record(z.unknown()).default({}),
+  args: z.record(z.string(), z.unknown()).default({}),
 })
 export type Addon = z.infer<typeof AddonSchema>
 
@@ -53,33 +53,33 @@ export const ConfigSchema = z.object({
       model: z.string().default(''),
       tool_mode: z.enum(['backend', 'aube']).default('backend'),
       timeout_s: z.number().int().positive().default(1800),
-      extra_body: z.record(z.unknown()).default({}),
+      extra_body: z.record(z.string(), z.unknown()).default({}),
       tool_connections: z.array(z.string()).default([]),
       max_tool_rounds: z.number().int().positive().default(30),
     })
-    .default({}),
-  connections: z.record(ConnectionSchema).default({}),
+    .prefault({}),
+  connections: z.record(z.string(), ConnectionSchema).default({}),
   mcp_endpoint: z
     .object({
       enabled: z.boolean().default(false),
       token: z.string().default(''),
     })
-    .default({}),
+    .prefault({}),
   /** The admin MCP endpoint at /mcp/admin (v1.1): everything the chat can do, for another assistant. */
   admin_endpoint: z
     .object({
       enabled: z.boolean().default(false),
       token: z.string().default('${AUBE_ADMIN_MCP_TOKEN}'),
     })
-    .default({}),
+    .prefault({}),
   memory: z
     .object({
       max_file_kb: z.number().int().positive().default(256),
       max_image_kb: z.number().int().positive().default(2048),
       max_total_mb: z.number().int().positive().default(50),
     })
-    .default({}),
-  retention: z.object({ artifact_days: z.number().int().positive().default(30) }).default({}),
+    .prefault({}),
+  retention: z.object({ artifact_days: z.number().int().positive().default(30) }).prefault({}),
   addons: z.array(AddonSchema).default([]),
 }).refine((c) => c.morning_run || c.evening_at !== '', {
   message: 'with the morning run off, set the evening preview time (otherwise nothing ever runs)',
