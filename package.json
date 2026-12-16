@@ -15,7 +15,7 @@
     "db:generate": "npm run db:generate --workspace server"
   },
   "devDependencies": {
-    "typescript": "^5.7.3",
+    "typescript": "^7.0.2",
     "vitest": "^4.1.12"
   },
   "overrides": {
