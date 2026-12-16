@@ -88,6 +88,19 @@ export async function dispatch(call: { tool: string; args: Record<string, unknow
   return { ok: r.isError !== true, text: resultText(r) }
 }
 
+/** The row that records a step: an offer carries its summary and has no outcome until the user confirms. */
+function stepRow(threadId: number, call: { tool: string; args: Record<string, unknown> }, step: StepResult) {
+  return {
+    threadId,
+    role: 'tool' as const,
+    tool: call.tool,
+    args: call.args,
+    result: step.text,
+    ok: step.confirmWith ? null : step.ok,
+    ...(step.confirmWith ? { confirmWith: step.confirmWith } : {}),
+  }
+}
+
 /** Run a confirmed call. Arguments are re-validated: they were written by a model. */
 export async function runConfirmed(m: ChatMessage, t: ToolContext): Promise<StepResult> {
   const tool = m.tool ? findTool(m.tool, 'chat') : undefined
@@ -99,6 +112,24 @@ export async function runConfirmed(m: ChatMessage, t: ToolContext): Promise<Step
 export function endpointOf(ctx: AppContext): LlmEndpoint {
   const llm = ctx.config.get().llm
   return { baseUrl: llm.base_url, apiKey: llm.api_key, model: llm.model, timeoutS: llm.timeout_s, extraBody: llm.extra_body }
+}
+
+/** Ask the model for a usable answer, at most twice; the second ask says why the first could not be used. */
+async function askForAnswer(ctx: AppContext, prompt: string, deadline: number): Promise<{ answer: z.infer<typeof Answer> } | { failure: string }> {
+  let lastError = ''
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      const c = await complete(endpointOf(ctx), [{ role: 'user', content: attempt === 0 ? prompt : `${prompt}\n\nYour previous answer could not be used (${lastError}). Reply with the JSON object only.` }], {
+        timeoutMs: Math.max(1_000, Math.min(CALL_TIMEOUT_MS, deadline - Date.now())),
+      })
+      const parsed = Answer.safeParse(extractJson(c.content))
+      if (parsed.success) return { answer: parsed.data }
+      lastError = extractJson(c.content) === undefined ? 'no JSON object found' : parsed.error.issues.map((i) => `${i.path.join('.')}: ${i.message}`).join('; ')
+    } catch (err) {
+      return { failure: err instanceof LlmError ? `the LLM ${err.cls === 'unreachable' ? 'could not be reached' : `failed (${err.cls})`}: ${err.message}` : String(err) }
+    }
+  }
+  return { failure: `the answer could not be used twice (${lastError})` }
 }
 
 export interface TurnOptions {
@@ -132,26 +163,12 @@ export async function runTurn(ctx: AppContext, svc: Services, threadId: number, 
       BUDGET: `Call ${calls + 1} of ${MAX_CALLS}; ${Math.max(0, Math.round((deadline - Date.now()) / 1000))} s left in this turn.`,
     })
 
-    let answer: z.infer<typeof Answer> | undefined
-    let lastError = ''
-    for (let attempt = 0; attempt < 2 && !answer; attempt++) {
-      try {
-        const c = await complete(endpointOf(ctx), [{ role: 'user', content: attempt === 0 ? prompt : `${prompt}\n\nYour previous answer could not be used (${lastError}). Reply with the JSON object only.` }], {
-          timeoutMs: Math.max(1_000, Math.min(CALL_TIMEOUT_MS, deadline - Date.now())),
-        })
-        const parsed = Answer.safeParse(extractJson(c.content))
-        if (parsed.success) answer = parsed.data
-        else lastError = extractJson(c.content) === undefined ? 'no JSON object found' : parsed.error.issues.map((i) => `${i.path.join('.')}: ${i.message}`).join('; ')
-      } catch (err) {
-        failure = err instanceof LlmError ? `the LLM ${err.cls === 'unreachable' ? 'could not be reached' : `failed (${err.cls})`}: ${err.message}` : String(err)
-        break
-      }
-    }
-    if (failure) break
-    if (!answer) {
-      failure = `the answer could not be used twice (${lastError})`
+    const got = await askForAnswer(ctx, prompt, deadline)
+    if ('failure' in got) {
+      failure = got.failure
       break
     }
+    const answer = got.answer
 
     if (answer.say.trim()) emit(appendMessage(ctx, { threadId, role: 'assistant', body: answer.say.trim() }))
     if (!answer.call) return
@@ -162,17 +179,7 @@ export async function runTurn(ctx: AppContext, svc: Services, threadId: number, 
     calls++
     const step = await dispatch(answer.call, t)
     if (step.ok && !step.confirmWith) didWork = true
-    emit(
-      appendMessage(ctx, {
-        threadId,
-        role: 'tool',
-        tool: answer.call.tool,
-        args: answer.call.args,
-        result: step.text,
-        ok: step.confirmWith ? null : step.ok,
-        ...(step.confirmWith ? { confirmWith: step.confirmWith } : {}),
-      }),
-    )
+    emit(appendMessage(ctx, stepRow(threadId, answer.call, step)))
     // An offer ends the turn: the next move is the user's.
     if (step.confirmWith) return
   }

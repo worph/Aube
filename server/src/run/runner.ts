@@ -85,9 +85,7 @@ export class Runner {
     const cfg = ctx.config.get()
     const started = ctx.now()
     const ep: LlmEndpoint = { baseUrl: cfg.llm.base_url, apiKey: cfg.llm.api_key, model: cfg.llm.model, timeoutS: cfg.llm.timeout_s, extraBody: cfg.llm.extra_body }
-    // A busy backend is waited out until the brief is due: notify_at in the morning; midnight for
-    // an evening preview (its day starts then). A Preview never waits.
-    const deadline = kind === 'preview' ? started : phase === 'evening' ? atLocal(date, '00:00', cfg.timezone) : atLocal(date, cfg.notify_at, cfg.timezone)
+    const deadline = dueBy(kind, phase, date, cfg, started)
 
     let built
     try {
@@ -99,10 +97,9 @@ export class Runner {
     const messages = [...built.messages]
     addArtifact(ctx, runId, 'messages', messages)
 
+    const retry = this.retryPolicy(runId, deadline)
     let attempts = 0
-    let errorRetried = false
     let parseRetried = false
-    let busyWaitMs = 15_000
     let tokensIn = 0
     let tokensOut = 0
 
@@ -114,16 +111,7 @@ export class Runner {
         completion = this.opts.toolLoop && cfg.llm.tool_mode === 'aube' ? await this.opts.toolLoop(ctx, ep, messages, runId) : await complete(ep, messages)
       } catch (err) {
         const e = err instanceof LlmError ? err : new LlmError((err as Error).message, 'error')
-        if (e.cls === 'busy' && ctx.now().getTime() + busyWaitMs < deadline.getTime()) {
-          ctx.log(`run #${runId}: backend busy, retrying in ${Math.round(busyWaitMs / 1000)} s`)
-          await this.sleep(busyWaitMs + Math.floor(Math.random() * 5_000))
-          busyWaitMs = Math.min(busyWaitMs * 2, 5 * 60_000)
-          continue
-        }
-        if (e.cls === 'error' && !errorRetried) {
-          errorRetried = true
-          continue
-        }
+        if (await retry(e)) continue
         return this.fail(runId, date, started, e.cls, e.message, { tokensIn, tokensOut })
       }
       tokensIn += completion.usage?.input ?? 0
@@ -148,23 +136,30 @@ export class Runner {
         continue
       }
       ctx.log(`run #${runId}: answer not in the contract shape after a retry; keeping the raw text`)
-      return this.succeed(
-        runId,
-        date,
-        started,
-        'raw',
-        {
-          title: `${phase === 'evening' ? '🌙' : '☀️'} ${weekdayName(date)} ${date}`,
-          headline: firstLine(completion.content),
-          markdown: `> ⚠️ This brief is not in the expected shape (${parsed.errors.slice(0, 3).join('; ')}). Shown as the backend wrote it.\n\n${completion.content}`,
-          sources: [],
-          events: [],
-          blocks: [],
-          dropped: 0,
-        },
-        { tokensIn, tokensOut },
-        'parse-failed',
-      )
+      return this.succeed(runId, date, started, 'raw', rawBrief(date, phase, completion.content, parsed.errors), { tokensIn, tokensOut }, 'parse-failed')
+    }
+  }
+
+  /**
+   * The retry decision for a failed call (IMPLEMENTATION §8.1): busy is waited out with backoff and
+   * jitter while the deadline allows, error is retried once, anything else fails now.
+   */
+  private retryPolicy(runId: number, deadline: Date): (e: LlmError) => Promise<boolean> {
+    const ctx = this.ctx
+    let errorRetried = false
+    let busyWaitMs = 15_000
+    return async (e) => {
+      if (e.cls === 'busy' && ctx.now().getTime() + busyWaitMs < deadline.getTime()) {
+        ctx.log(`run #${runId}: backend busy, retrying in ${Math.round(busyWaitMs / 1000)} s`)
+        await this.sleep(busyWaitMs + Math.floor(Math.random() * 5_000))
+        busyWaitMs = Math.min(busyWaitMs * 2, 5 * 60_000)
+        return true
+      }
+      if (e.cls === 'error' && !errorRetried) {
+        errorRetried = true
+        return true
+      }
+      return false
     }
   }
 
@@ -227,6 +222,28 @@ export class Runner {
 
   status(runId: number) {
     return getRun(this.ctx, runId)?.status
+  }
+}
+
+/**
+ * When the brief is due: a busy backend is waited out until then. notify_at in the morning;
+ * midnight for an evening preview (its day starts then). A Preview never waits.
+ */
+function dueBy(kind: RunKind, phase: RunPhase, date: string, cfg: { timezone: string; notify_at: string }, started: Date): Date {
+  if (kind === 'preview') return started
+  return atLocal(date, phase === 'evening' ? '00:00' : cfg.notify_at, cfg.timezone)
+}
+
+/** The brief kept when the answer is still not in the contract shape after a retry: the raw text. */
+function rawBrief(date: string, phase: RunPhase, content: string, errors: string[]): ParsedAnswer {
+  return {
+    title: `${phase === 'evening' ? '🌙' : '☀️'} ${weekdayName(date)} ${date}`,
+    headline: firstLine(content),
+    markdown: `> ⚠️ This brief is not in the expected shape (${errors.slice(0, 3).join('; ')}). Shown as the backend wrote it.\n\n${content}`,
+    sources: [],
+    events: [],
+    blocks: [],
+    dropped: 0,
   }
 }
 
