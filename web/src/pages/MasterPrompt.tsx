@@ -1,9 +1,13 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useState } from 'react'
-import { getPrompt, getPromptVersion, getRun, isRunning, restorePrompt, savePrompt, startRun } from '../api'
+import { getBriefs, getPrompt, getPromptVersion, getRun, isRunning, restorePrompt, savePrompt, startRun } from '../api'
 import { BriefDisplay } from '../components/BriefDisplay'
 import { Diff } from '../components/Diff'
 import { Button, Card, Input, Select, Status, Textarea } from '../components/ui'
+
+type PromptData = Awaited<ReturnType<typeof getPrompt>>
+type RunData = Awaited<ReturnType<typeof getRun>>
+type BriefsData = Awaited<ReturnType<typeof getBriefs>>
 
 /** What goes into the brief, in prose. Every save is a version; Preview runs it now without notifying. */
 export function MasterPromptPage() {
@@ -32,6 +36,8 @@ export function MasterPromptPage() {
   if (q.isError) return <Status ok={false}>{(q.error as Error).message}</Status>
   if (!q.data || body === null) return <p className="text-ink-500">Loading…</p>
   const dirty = body !== q.data.body
+  // The button stays enabled before the first poll returns (no data yet), but its label already says running.
+  const previewRunning = previewId !== null && isRunning(preview.data?.run.status)
 
   const save = async () => {
     try {
@@ -92,27 +98,13 @@ export function MasterPromptPage() {
               <option value="morning">☀️ Morning</option>
               <option value="evening">🌙 Evening</option>
             </Select>
-            <Button variant="primary" onClick={runPreview} disabled={previewId !== null && isRunning(preview.data?.run.status)}>
-              {previewId !== null && (isRunning(preview.data?.run.status) || !preview.data) ? 'Preview running…' : 'Preview'}
+            <Button variant="primary" onClick={runPreview} disabled={previewRunning}>
+              {previewRunning || (previewId !== null && !preview.data) ? 'Preview running…' : 'Preview'}
             </Button>
           </div>
         </Card>
         <Card title="Versions">
-          <ul className="max-h-[32rem] space-y-1 overflow-auto text-sm">
-            {q.data.versions.map((v) => (
-              <li key={v.id}>
-                <button className={`w-full rounded px-2 py-1 text-left hover:bg-ink-100 dark:hover:bg-ink-800 ${viewing === v.id ? 'bg-ink-100 dark:bg-ink-800' : ''}`} onClick={() => setViewing(viewing === v.id ? null : v.id)}>
-                  <div>
-                    #{v.id} {v.id === q.data!.versionId && <span className="text-emerald-600">current</span>}
-                  </div>
-                  <div className="text-xs text-ink-500">
-                    {new Date(v.savedAt).toLocaleString()} · {v.savedBy}
-                    {v.note ? ` · ${v.note}` : ''}
-                  </div>
-                </button>
-              </li>
-            ))}
-          </ul>
+          <VersionList versions={q.data.versions} currentId={q.data.versionId} viewing={viewing} onSelect={(id) => setViewing(viewing === id ? null : id)} />
         </Card>
       </div>
       {viewing !== null && version.data && (
@@ -120,17 +112,42 @@ export function MasterPromptPage() {
           <Diff before={version.data.body} after={q.data.body} />
         </Card>
       )}
-      {previewId !== null && (
-        <Card title={`Preview (run #${previewId})`}>
-          {!preview.data || isRunning(preview.data.run.status) ? (
-            <p className="text-sm text-ink-500">Running… a real brief can take several minutes while the LLM gathers your day.</p>
-          ) : preview.data.brief ? (
-            <BriefDisplay brief={preview.data.brief} timezone={briefs.data?.schedule.timezone ?? 'UTC'} today={briefs.data?.today ?? ''} />
-          ) : (
-            <Status ok={false}>The preview produced no brief.</Status>
-          )}
-        </Card>
-      )}
+      {previewId !== null && <PreviewCard runId={previewId} data={preview.data} briefs={briefs.data} />}
     </div>
+  )
+}
+
+function VersionList({ versions, currentId, viewing, onSelect }: { versions: PromptData['versions']; currentId: PromptData['versionId']; viewing: number | null; onSelect: (id: number) => void }) {
+  return (
+    <ul className="max-h-[32rem] space-y-1 overflow-auto text-sm">
+      {versions.map((v) => (
+        <li key={v.id}>
+          <button className={`w-full rounded px-2 py-1 text-left hover:bg-ink-100 dark:hover:bg-ink-800 ${viewing === v.id ? 'bg-ink-100 dark:bg-ink-800' : ''}`} onClick={() => onSelect(v.id)}>
+            <div>
+              #{v.id} {v.id === currentId && <span className="text-emerald-600">current</span>}
+            </div>
+            <div className="text-xs text-ink-500">
+              {new Date(v.savedAt).toLocaleString()} · {v.savedBy}
+              {v.note ? ` · ${v.note}` : ''}
+            </div>
+          </button>
+        </li>
+      ))}
+    </ul>
+  )
+}
+
+/** The preview run: running until it settles, then its brief, or a note that it produced none. */
+function PreviewCard({ runId, data, briefs }: { runId: number; data: RunData | undefined; briefs: BriefsData | undefined }) {
+  return (
+    <Card title={`Preview (run #${runId})`}>
+      {!data || isRunning(data.run.status) ? (
+        <p className="text-sm text-ink-500">Running… a real brief can take several minutes while the LLM gathers your day.</p>
+      ) : data.brief ? (
+        <BriefDisplay brief={data.brief} timezone={briefs?.schedule.timezone ?? 'UTC'} today={briefs?.today ?? ''} />
+      ) : (
+        <Status ok={false}>The preview produced no brief.</Status>
+      )}
+    </Card>
   )
 }

@@ -6,6 +6,8 @@ import { ApiError, getBrief, getBriefs, isRunning, startRun } from '../api'
 import { BriefDisplay } from '../components/BriefDisplay'
 import { Button, Status } from '../components/ui'
 
+type BriefsData = Awaited<ReturnType<typeof getBriefs>>
+
 /** One brief per day, newest first (ARCHITECTURE §8). Renders from the archive alone: no port needed. */
 export function BriefsPage({ header }: { header?: ReactNode }) {
   const params = useParams()
@@ -34,14 +36,6 @@ export function BriefsPage({ header }: { header?: ReactNode }) {
   }
 
   const s = list.data?.schedule
-  const fmt = (iso: string | null | undefined) => (iso ? new Date(iso).toLocaleString([], { weekday: 'short', hour: '2-digit', minute: '2-digit' }) : '—')
-  const next = s
-    ? [
-        ...(s.morningRun ? [`prepared ${fmt(s.nextRun)}`] : []),
-        `notified ${fmt(s.nextNotify)}`,
-        ...(s.eveningAt ? [`evening preview ${fmt(s.nextEvening)}`] : []),
-      ].join(', ')
-    : ''
   const today = list.data?.today
   const tomorrow = today ? addDays(today, 1) : undefined
   const dayLabel = (d: string) =>
@@ -53,7 +47,7 @@ export function BriefsPage({ header }: { header?: ReactNode }) {
         <h1 className="text-xl font-semibold">Briefs</h1>
         {s && (
           <span className="text-sm text-ink-500">
-            Next: {next} ({s.timezone})
+            Next: {nextRunsLabel(s)} ({s.timezone})
           </span>
         )}
         <div className="flex-1" />
@@ -85,19 +79,7 @@ export function BriefsPage({ header }: { header?: ReactNode }) {
       <div className={`grid gap-4 lg:grid-cols-[12rem_1fr] ${list.data?.briefs.length === 0 ? 'hidden' : ''}`}>
         <nav className="flex gap-2 overflow-x-auto lg:flex-col lg:overflow-visible">
           {list.data?.briefs.map((b) => (
-            <Link
-              key={b.date}
-              to={`/briefs/${b.date}`}
-              className={`shrink-0 rounded-md px-2 py-1.5 text-sm ${b.date === date ? 'bg-ink-200 dark:bg-ink-800' : 'hover:bg-ink-100 dark:hover:bg-ink-900'}`}
-            >
-              <div className="font-medium">
-                {b.shape === 'failure' ? '⚠️ ' : ''}
-                {dayLabel(b.date)}
-                {b.phase === 'evening' && <span title="Evening preview"> 🌙</span>}
-                {b.wakeTime && <span className="ml-1 text-xs font-normal text-amber-700 dark:text-amber-400">⏰ {b.wakeTime}</span>}
-              </div>
-              <div className="hidden truncate text-xs text-ink-500 lg:block">{b.headline}</div>
-            </Link>
+            <BriefLink key={b.date} brief={b} selected={b.date === date} label={dayLabel(b.date)} />
           ))}
         </nav>
         <div className="min-w-0">
@@ -113,5 +95,33 @@ export function BriefsPage({ header }: { header?: ReactNode }) {
         </div>
       </div>
     </div>
+  )
+}
+
+const fmt = (iso: string | null | undefined) => (iso ? new Date(iso).toLocaleString([], { weekday: 'short', hour: '2-digit', minute: '2-digit' }) : '—')
+
+/** The "Next:" text: when the brief is prepared (if a morning run is set), notified, and the evening preview (if set). */
+function nextRunsLabel(s: BriefsData['schedule']) {
+  return [
+    ...(s.morningRun ? [`prepared ${fmt(s.nextRun)}`] : []),
+    `notified ${fmt(s.nextNotify)}`,
+    ...(s.eveningAt ? [`evening preview ${fmt(s.nextEvening)}`] : []),
+  ].join(', ')
+}
+
+function BriefLink({ brief: b, selected, label }: { brief: BriefsData['briefs'][number]; selected: boolean; label: string }) {
+  return (
+    <Link
+      to={`/briefs/${b.date}`}
+      className={`shrink-0 rounded-md px-2 py-1.5 text-sm ${selected ? 'bg-ink-200 dark:bg-ink-800' : 'hover:bg-ink-100 dark:hover:bg-ink-900'}`}
+    >
+      <div className="font-medium">
+        {b.shape === 'failure' ? '⚠️ ' : ''}
+        {label}
+        {b.phase === 'evening' && <span title="Evening preview"> 🌙</span>}
+        {b.wakeTime && <span className="ml-1 text-xs font-normal text-amber-700 dark:text-amber-400">⏰ {b.wakeTime}</span>}
+      </div>
+      <div className="hidden truncate text-xs text-ink-500 lg:block">{b.headline}</div>
+    </Link>
   )
 }

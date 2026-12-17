@@ -6,6 +6,8 @@ import { Markdown } from '../components/Markdown'
 import { MemoryPanel } from '../components/MemoryPanel'
 import { Button, Status, Textarea } from '../components/ui'
 
+type ChatData = Awaited<ReturnType<typeof getChat>>
+
 /**
  * The administrator chat (ARCHITECTURE §7) beside the memory panel. Aube owns the loop and the
  * tools; each tool call is a row, and writes that need confirmation arrive as cards.
@@ -76,15 +78,7 @@ export function ChatPage() {
           </Button>
         </div>
         <div className="flex-1" />
-        {chat.data && chat.data.threads.length > 1 && (
-          <select className="rounded border border-ink-300 bg-white px-2 py-1 text-sm dark:border-ink-700 dark:bg-ink-900" value={chat.data.threadId ?? ''} onChange={(e) => setThread(Number(e.target.value))}>
-            {chat.data.threads.map((t) => (
-              <option key={t.id} value={t.id}>
-                Conversation {t.id} · {new Date(t.lastAt).toLocaleDateString()}
-              </option>
-            ))}
-          </select>
-        )}
+        {chat.data && chat.data.threads.length > 1 && <ThreadSelect threads={chat.data.threads} value={chat.data.threadId} onChange={setThread} />}
         <Button onClick={fresh} disabled={busy}>
           New conversation
         </Button>
@@ -117,30 +111,49 @@ export function ChatPage() {
               <Status ok={false}>{error}</Status>
             </div>
           )}
-          <div className="flex gap-2 border-t border-ink-200 p-2 dark:border-ink-800">
-            <Textarea
-              rows={2}
-              className="font-sans"
-              value={input}
-              placeholder={inference?.available === false ? 'Configure the LLM in Settings first' : 'Message Aube…  (Enter to send, Shift+Enter for a new line)'}
-              disabled={busy || inference?.available === false}
-              onChange={(e) => setInput(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter' && !e.shiftKey) {
-                  e.preventDefault()
-                  void send()
-                }
-              }}
-            />
-            <Button variant="primary" onClick={send} disabled={busy || !input.trim() || inference?.available === false}>
-              Send
-            </Button>
-          </div>
+          <Composer value={input} onChange={setInput} onSend={send} busy={busy} unavailable={inference?.available === false} />
         </section>
         <aside className={`min-h-0 rounded-lg border border-ink-200 bg-white p-3 dark:border-ink-800 dark:bg-ink-900 ${mobileTab === 'memory' ? '' : 'hidden lg:block'}`}>
           <MemoryPanel />
         </aside>
       </div>
+    </div>
+  )
+}
+
+function ThreadSelect({ threads, value, onChange }: { threads: ChatData['threads']; value: ChatData['threadId']; onChange: (id: number) => void }) {
+  return (
+    <select className="rounded border border-ink-300 bg-white px-2 py-1 text-sm dark:border-ink-700 dark:bg-ink-900" value={value ?? ''} onChange={(e) => onChange(Number(e.target.value))}>
+      {threads.map((t) => (
+        <option key={t.id} value={t.id}>
+          Conversation {t.id} · {new Date(t.lastAt).toLocaleDateString()}
+        </option>
+      ))}
+    </select>
+  )
+}
+
+/** The message box: Enter sends, Shift+Enter adds a line. Disabled while busy or with no LLM configured. */
+function Composer({ value, onChange, onSend, busy, unavailable }: { value: string; onChange: (v: string) => void; onSend: () => void; busy: boolean; unavailable: boolean }) {
+  return (
+    <div className="flex gap-2 border-t border-ink-200 p-2 dark:border-ink-800">
+      <Textarea
+        rows={2}
+        className="font-sans"
+        value={value}
+        placeholder={unavailable ? 'Configure the LLM in Settings first' : 'Message Aube…  (Enter to send, Shift+Enter for a new line)'}
+        disabled={busy || unavailable}
+        onChange={(e) => onChange(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter' && !e.shiftKey) {
+            e.preventDefault()
+            void onSend()
+          }
+        }}
+      />
+      <Button variant="primary" onClick={onSend} disabled={busy || !value.trim() || unavailable}>
+        Send
+      </Button>
     </div>
   )
 }
