@@ -127,10 +127,7 @@ export function validate(input: unknown): AubeConfig {
  * objects recurse (so their comments survive), everything else (scalars, arrays) is replaced.
  */
 function applyMap(doc: YAML.Document, map: YAML.YAMLMap, value: Record<string, unknown>) {
-  for (const item of [...map.items]) {
-    const key = YAML.isScalar(item.key) ? String(item.key.value) : String(item.key)
-    if (!(key in value) || value[key] === undefined) map.delete(key)
-  }
+  dropMissing(map, value)
   let prev: string | undefined
   for (const [key, v] of Object.entries(value)) {
     if (v === undefined) continue
@@ -149,14 +146,21 @@ function applyMap(doc: YAML.Document, map: YAML.YAMLMap, value: Record<string, u
       // In place, so the scalar keeps its quoting style ("05:00") and its comment.
       if (existing.value !== v) existing.value = v
     } else if (!sameValue(existing, v)) {
-      const node = newNode(doc, v)
-      if (existing && YAML.isNode(existing)) {
-        node.comment = existing.comment
-        node.commentBefore = existing.commentBefore
-      }
-      map.set(key, node)
+      replaceNode(doc, map, key, existing, v)
     }
   }
+}
+
+/** Delete the keys of `map` that `value` no longer has. */
+function dropMissing(map: YAML.YAMLMap, value: Record<string, unknown>) {
+  for (const item of [...map.items]) {
+    const key = keyOf(item)
+    if (!(key in value) || value[key] === undefined) map.delete(key)
+  }
+}
+
+function keyOf(pair: YAML.Pair): string {
+  return YAML.isScalar(pair.key) ? String(pair.key.value) : String(pair.key)
 }
 
 /** Times are written quoted: a YAML 1.1 reader takes a bare `21:00` for a base-60 number. */
@@ -166,13 +170,23 @@ function newNode(doc: YAML.Document, v: unknown): YAML.Node {
   return node
 }
 
+/** Replace the node at `key` with a new one for `v`, keeping the comments the old one carried. */
+function replaceNode(doc: YAML.Document, map: YAML.YAMLMap, key: string, existing: unknown, v: unknown) {
+  const node = newNode(doc, v)
+  if (existing && YAML.isNode(existing)) {
+    node.comment = existing.comment
+    node.commentBefore = existing.commentBefore
+  }
+  map.set(key, node)
+}
+
 /**
  * A key the file does not have yet (a setting added in a later version) goes after its neighbour in
  * the saved object, not at the end of the file, so it sits with the settings it belongs to.
  */
 function insertAfter(map: YAML.YAMLMap, after: string | undefined, key: string, node: YAML.Node) {
   const pair = new YAML.Pair(new YAML.Scalar(key), node)
-  const idx = after === undefined ? -1 : map.items.findIndex((i) => (YAML.isScalar(i.key) ? String(i.key.value) : String(i.key)) === after)
+  const idx = after === undefined ? -1 : map.items.findIndex((i) => keyOf(i) === after)
   if (after !== undefined && idx === -1) map.items.push(pair)
   else map.items.splice(idx + 1, 0, pair)
 }

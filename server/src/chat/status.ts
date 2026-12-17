@@ -3,6 +3,7 @@ import { publicUrl } from '../config/public-url.js'
 import { MASTER_PROMPT_TEMPLATE } from '../config/template.js'
 import { currentPrompt } from '../prompt/store.js'
 import { listBriefs, listRuns } from '../run/store.js'
+import type { AubeConfig } from '@aube/shared'
 import type { AppContext } from '../context.js'
 import type { Services } from '../services.js'
 
@@ -57,18 +58,19 @@ export async function chatStatus(ctx: AppContext, svc: Services): Promise<string
   const lastRun = listRuns(ctx, undefined, 1)[0]
   const sched = svc.scheduler.info()
   const url = publicUrl(ctx.config.get())
+  const prompt = currentPrompt(ctx)
   const lines = [
     `- App address: ${url || 'unknown (public_url is not set)'}`,
     `- LLM endpoint: ${raw.llm.base_url || 'NOT CONFIGURED — nothing can run until it is set and tested'}${raw.llm.model ? `, model ${raw.llm.model}` : ''}, tool mode ${raw.llm.tool_mode}`,
-    `- Connections: ${Object.entries(raw.connections).map(([n, c]) => `${n} (${c.transport}${c.url ? ` ${c.url}` : ''}, via ${c.via})`).join('; ') || 'none'}`,
+    `- Connections: ${describeConnections(raw.connections)}`,
     `- Aube MCP endpoint: ${raw.mcp_endpoint.enabled ? 'enabled' : 'disabled (memory is read-only for the nightly run)'}`,
     `- Admin MCP endpoint (/mcp/admin, for another assistant): ${raw.admin_endpoint.enabled ? 'enabled' : 'disabled'}`,
-    `- Schedule: ${raw.morning_run ? `prepared at ${raw.run_at}, notified at ${raw.notify_at}` : 'morning run off'}; evening preview ${raw.evening_at ? `at ${raw.evening_at}` : 'off'} (${raw.timezone}); next run ${sched.nextRun ?? '?'}`,
+    `- Schedule: ${describeSchedule(raw, sched)}`,
     `- Notification add-ons: ${raw.addons.map((a) => `${a.name}${a.enabled ? '' : ' (off)'}`).join(', ') || 'none'}; push devices: ${svc.push.count()}`,
-    `- Master prompt: ${currentPrompt(ctx).body.length} characters, version #${currentPrompt(ctx).version.id}`,
+    `- Master prompt: ${prompt.body.length} characters, version #${prompt.version.id}`,
     `- Memory: ${files.length} file(s): ${files.slice(0, 30).map((f) => f.path).join(', ')}`,
     `- Last brief: ${last ? `${last.date} — ${last.headline} (${last.shape})` : 'none yet'}`,
-    `- Last run: ${lastRun ? `#${lastRun.id} ${lastRun.kind} ${lastRun.phase} ${lastRun.date}: ${lastRun.status}${lastRun.failureClass ? ` (${lastRun.failureClass})` : ''}` : 'none yet'}`,
+    `- Last run: ${describeRun(lastRun)}`,
   ]
   const missing = missingVars(raw)
   if (missing.length) lines.push(`- Environment variables referenced but unset: ${missing.join(', ')}`)
@@ -76,4 +78,21 @@ export async function chatStatus(ctx: AppContext, svc: Services): Promise<string
   const todo = setupChecklist(ctx, svc).filter((c) => !c.ok)
   lines.push(`- Setup: ${todo.length ? `still to do: ${todo.map((c) => c.label).join('; ')}` : 'complete'}`)
   return lines.join('\n')
+}
+
+function describeConnections(connections: AubeConfig['connections']): string {
+  const parts = Object.entries(connections).map(([n, c]) => `${n} (${c.transport}${c.url ? ` ${c.url}` : ''}, via ${c.via})`)
+  return parts.join('; ') || 'none'
+}
+
+function describeSchedule(raw: AubeConfig, sched: ReturnType<Services['scheduler']['info']>): string {
+  const morning = raw.morning_run ? `prepared at ${raw.run_at}, notified at ${raw.notify_at}` : 'morning run off'
+  const evening = raw.evening_at ? `at ${raw.evening_at}` : 'off'
+  return `${morning}; evening preview ${evening} (${raw.timezone}); next run ${sched.nextRun ?? '?'}`
+}
+
+function describeRun(run: ReturnType<typeof listRuns>[number] | undefined): string {
+  if (!run) return 'none yet'
+  const failure = run.failureClass ? ` (${run.failureClass})` : ''
+  return `#${run.id} ${run.kind} ${run.phase} ${run.date}: ${run.status}${failure}`
 }

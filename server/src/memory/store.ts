@@ -20,6 +20,10 @@ export class MemoryError extends Error {
 const TEXT_EXT = new Set(['.md'])
 const IMAGE_EXT: Record<string, string> = { '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp', '.gif': 'image/gif' }
 
+function kindOf(ext: string): 'md' | 'image' | null {
+  return TEXT_EXT.has(ext) ? 'md' : IMAGE_EXT[ext] ? 'image' : null
+}
+
 export interface MemoryFile {
   path: string
   kind: 'md' | 'image'
@@ -67,11 +71,15 @@ export class MemoryStore {
     const rel = path.posix.normalize(cleaned)
     if (rel === '..' || rel.startsWith('../') || rel.split('/').includes('..')) throw new MemoryError('paths cannot leave the memory folder')
     if (rel.split('/').some((seg) => seg.startsWith('.'))) throw new MemoryError('hidden files are not allowed in memory')
-    const ext = path.posix.extname(rel).toLowerCase()
-    const kind = TEXT_EXT.has(ext) ? 'md' : IMAGE_EXT[ext] ? 'image' : null
+    const kind = kindOf(path.posix.extname(rel).toLowerCase())
     if (!kind) throw new MemoryError(`only markdown (.md) and images (${Object.keys(IMAGE_EXT).join(' ')}) are allowed`)
     const abs = path.join(this.root, ...rel.split('/'))
-    // No component of the path, existing or not, may be a symlink: it could point anywhere.
+    this.assertNoSymlinks(rel)
+    return { rel, abs, kind }
+  }
+
+  /** No component of the path, existing or not, may be a symlink: it could point anywhere. */
+  private assertNoSymlinks(rel: string) {
     let cur = this.root
     for (const seg of rel.split('/')) {
       cur = path.join(cur, seg)
@@ -82,7 +90,6 @@ export class MemoryStore {
         break // does not exist yet: nothing below it exists either
       }
     }
-    return { rel, abs, kind }
   }
 
   async list(): Promise<MemoryFile[]> {
@@ -100,8 +107,7 @@ export class MemoryStore {
         const abs = path.join(dir, e.name)
         if (e.isDirectory()) await walk(abs, rel)
         else if (e.isFile()) {
-          const ext = path.extname(e.name).toLowerCase()
-          const kind = TEXT_EXT.has(ext) ? 'md' : IMAGE_EXT[ext] ? 'image' : null
+          const kind = kindOf(path.extname(e.name).toLowerCase())
           if (!kind) continue
           const st = await fs.stat(abs)
           out.push({ path: rel, kind, size: st.size, modifiedAt: st.mtime.toISOString(), inIndex: true })
