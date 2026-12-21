@@ -263,7 +263,7 @@ round-trip (the MCP client approves writes), and refuses every write while a run
 Four surfaces render the registry:
 
 - **MCP endpoint** (`/mcp`, Streamable HTTP): `run` tools only, bearer token required. When
-  `mcp_endpoint.enabled` is false the route isn't registered at all.
+  `mcp_endpoint.enabled` is false every call gets a 404, as if the route did not exist.
 - **Admin MCP endpoint** (`/mcp/admin`, v1.1): `chat` + `admin` tools, its own bearer token, a 404
   while `admin_endpoint.enabled` is false; writes refused while a run is in progress.
 - **Chat loop**: `chat` tools, described in the prompt's catalogue.
