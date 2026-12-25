@@ -56,6 +56,28 @@ describe('admin chat', () => {
     expect(existsSync(path.join(ctx.paths.memory, 'old.md'))).toBe(false)
   })
 
+  it('offers addon_test with the exact call, and runs it only on confirmation', async () => {
+    const addon = { name: 'x', connection: 'missing', tool: 'settings_save', args: { patch: { notify_at: '09:09' } } }
+    const { turn, rows, svc, ctx } = await setup([say('', { tool: 'addon_test', args: { addon } })])
+    await turn('test it')
+    const offer = rows().at(-1)!
+    expect(offer.ok).toBeNull()
+    for (const s of ['"x"', '"missing"', '"settings_save"', '"notify_at": "09:09"']) expect(offer.confirmWith).toContain(s)
+    // Only the handler looks the connection up, so this error shows it ran now and not before.
+    const step = await runConfirmed(offer, { ctx, svc, by: 'chat:1', runId: null })
+    expect(step.ok).toBe(false)
+    expect(step.text).toMatch(/no connection named "missing"/)
+  })
+
+  it('refuses addon_test for an unknown add-on instead of offering it', async () => {
+    const { turn, rows } = await setup([say('', { tool: 'addon_test', args: { name: 'nope' } }), say('There is none.')])
+    await turn('test nope')
+    const t = rows().find((r) => r.role === 'tool')!
+    expect(t.ok).toBe(false)
+    expect(t.confirmWith).toBeNull()
+    expect(t.result).toMatch(/no add-on named "nope"/)
+  })
+
   it('refuses unknown tools, bad arguments and run-only surfaces, feeding the refusal back', async () => {
     const { turn, rows } = await setup([say('', { tool: 'rm_rf', args: {} }), say('', { tool: 'memory_read', args: { nope: 1 } }), say('Sorry.')])
     await turn('hi')

@@ -356,7 +356,7 @@ Uses:
 then on the chat can do the rest.
 
 **Writes need a confirmation round-trip** (Newsdesk's `confirmWith`) for settings, the master
-prompt and memory deletes: the tool is *proposed* with a summary or a diff, and runs after you
+prompt, memory deletes and add-on tests: the tool is *proposed* with a summary or a diff, and runs after you
 confirm in the chat. Memory writes run directly and are journaled.
 
 Threads are append-only. "New conversation" starts a new thread and keeps the old one.

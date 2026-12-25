@@ -1,12 +1,18 @@
 import { z } from 'zod'
-import { AddonSchema } from '@aube/shared'
+import { AddonSchema, type Addon } from '@aube/shared'
 import { setupChecklist, chatStatus } from '../chat/status.js'
 import { publicUrl } from '../config/public-url.js'
 import { testAddon } from '../notify/addons.js'
 import { referencedVars } from '../config/interpolate.js'
 import { SecretRefused, secretSource, setSecret } from '../config/secrets.js'
 import { briefView, getRun, listRuns, toSummary } from '../run/store.js'
-import { defineTool, error, json, text } from './registry.js'
+import { defineTool, error, json, text, type ToolContext } from './registry.js'
+
+/** The add-on `addon_test` sends through: a candidate object, else a configured one by name; a string is the reason there is none. */
+function addonToTest(name: string | undefined, addon: Addon | undefined, t: ToolContext): Addon | string {
+  const a = addon ?? (name ? t.ctx.config.raw().addons.find((x) => x.name === name) : undefined)
+  return a ?? (name ? `no add-on named "${name}"` : 'give an add-on name or an add-on object')
+}
 
 /**
  * Admin-only tools (ARCHITECTURE §6.4): served by the admin MCP endpoint, never by the chat (whose
@@ -103,9 +109,22 @@ export const adminTools = [
     input: { name: z.string().optional(), addon: AddonSchema.optional() },
     scope: ['chat', 'admin'],
     writes: true,
+    // A candidate names any tool of a saved connection, with any arguments: the operator sees the exact call first.
+    confirm: ({ name, addon }, t) => {
+      const a = addonToTest(name, addon, t)
+      if (typeof a === 'string') throw new Error(a)
+      return [
+        'Send a test message through this add-on? It calls the tool below for real.',
+        '',
+        `add-on: ${JSON.stringify(a.name)}`,
+        `connection: ${JSON.stringify(a.connection)}`,
+        `tool: ${JSON.stringify(a.tool)}`,
+        `arguments: ${JSON.stringify(a.args, null, 2)}`,
+      ].join('\n')
+    },
     handler: async ({ name, addon }, t) => {
-      const a = addon ?? (name ? t.ctx.config.raw().addons.find((x) => x.name === name) : undefined)
-      if (!a) return error(name ? `no add-on named "${name}"` : 'give an add-on name or an add-on object')
+      const a = addonToTest(name, addon, t)
+      if (typeof a === 'string') return error(a)
       const r = await testAddon(t.ctx, a)
       return r.ok ? text(`Sent ${r.sent} test message(s) through "${a.name}" in ${r.ms} ms.`) : error(`"${a.name}" failed: ${r.error}`)
     },

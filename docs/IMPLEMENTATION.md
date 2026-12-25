@@ -256,7 +256,7 @@ interface AubeTool<A> {
 | `backend_ask` | | ✓ | |
 | `secrets_list`, `run_list`, `run_get`, `aube_status` | | admin only | |
 | `aube_guide` (1.2) | | ✓ | |
-| `addon_test` (1.2) | | ✓ | |
+| `addon_test` (1.2) | | ✓ | ✓ (the exact call) |
 | `secret_set` | | admin only | |
 
 The admin endpoint serves every `chat` tool plus the `admin`-only ones, without the confirmation
