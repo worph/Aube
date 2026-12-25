@@ -33,7 +33,7 @@ export function messagesFor(addon: Addon, b: BriefText, cfg: AubeConfig): string
 export async function sendAddon(ctx: AppContext, addon: Addon, b: BriefText): Promise<number> {
   const cfg = ctx.config.get()
   const conn = cfg.connections[addon.connection]
-  if (!conn) throw new McpError(`add-on "${addon.name}": no connection named "${addon.connection}"`, false)
+  if (!conn) throw new McpError(`add-on "${addon.name}": no connection named "${addon.connection}"`)
   const url = publicUrl(cfg) ? `${publicUrl(cfg)}/briefs/${b.date}` : ''
   const msgs = messagesFor(addon, b, cfg)
   for (const content of msgs) {

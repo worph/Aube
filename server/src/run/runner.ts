@@ -219,10 +219,6 @@ export class Runner {
     })
     this.ctx.log(`run #${runId} failed [${cls}]: ${text.slice(0, 200)}`)
   }
-
-  status(runId: number) {
-    return getRun(this.ctx, runId)?.status
-  }
 }
 
 /**

@@ -50,13 +50,6 @@ export class ConfigStore {
     return () => this.listeners.delete(fn)
   }
 
-  /** Re-read the file (hand edits). Invalid content keeps the previous config and throws. */
-  reload(): AubeConfig {
-    this.current = this.load()
-    this.emit()
-    return this.raw()
-  }
-
   /** Validate `next` and write it. Resolves with the saved (raw) config. */
   save(next: unknown): Promise<AubeConfig> {
     const run = this.chain.then(() => this.write(next))

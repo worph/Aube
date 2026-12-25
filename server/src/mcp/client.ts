@@ -20,7 +20,6 @@ import type { Connection } from '@aube/shared'
 export class McpError extends Error {
   constructor(
     message: string,
-    readonly retryable: boolean,
     readonly status?: number,
   ) {
     super(message)
@@ -28,18 +27,12 @@ export class McpError extends Error {
   }
 }
 
-const RETRYABLE_STATUS = new Set([408, 409, 425, 429, 500, 502, 503, 504])
-
 export function classifyError(err: unknown): McpError {
   if (err instanceof McpError) return err
   const message = err instanceof Error ? err.message : String(err)
   const status = Number(/\b(4\d\d|5\d\d)\b/.exec(message)?.[1] ?? Number.NaN)
-  if (!Number.isNaN(status)) return new McpError(message, RETRYABLE_STATUS.has(status), status)
-  const lowered = message.toLowerCase()
-  const transport = ['timed out', 'timeout', 'aborted', 'econnreset', 'econnrefused', 'socket hang up', 'fetch failed', 'enotfound'].some(
-    (k) => lowered.includes(k),
-  )
-  return new McpError(message, transport)
+  if (!Number.isNaN(status)) return new McpError(message, status)
+  return new McpError(message)
 }
 
 function transportFor(conn: Connection): Transport {
@@ -119,7 +112,7 @@ export async function callTool(
       .map((b) => b.text)
       .join('\n')
       .trim()
-    if (result.isError) throw new McpError(text || `tool "${tool}" reported an error`, false)
+    if (result.isError) throw new McpError(text || `tool "${tool}" reported an error`)
     return { text, content }
   })
 }

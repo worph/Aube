@@ -62,7 +62,6 @@ export interface CompleteOptions {
   tools?: ToolDef[]
   timeoutMs?: number
   maxTokens?: number
-  signal?: AbortSignal
 }
 
 export interface Usage {
@@ -74,7 +73,6 @@ export interface Completion {
   content: string
   toolCalls: ToolCall[]
   usage?: Usage
-  finishReason?: string
 }
 
 export function chatUrl(baseUrl: string): string {
@@ -116,7 +114,7 @@ export async function complete(ep: LlmEndpoint, messages: ChatMessage[], opts: C
     ...(opts.tools?.length ? { tools: opts.tools, tool_choice: 'auto' } : {}),
     ...(opts.maxTokens ? { max_tokens: opts.maxTokens } : {}),
   }
-  const signal = opts.signal ? AbortSignal.any([opts.signal, AbortSignal.timeout(timeoutMs)]) : AbortSignal.timeout(timeoutMs)
+  const signal = AbortSignal.timeout(timeoutMs)
   let res: Awaited<ReturnType<typeof fetch>>
   try {
     res = await fetch(chatUrl(ep.baseUrl), {
@@ -165,7 +163,7 @@ function parseCompletion(text: string, status: number): Completion {
   const toolCalls: ToolCall[] = Array.isArray(msg.tool_calls) ? msg.tool_calls : []
   if (!content.trim() && toolCalls.length === 0) throw new LlmError('empty answer', 'error', status)
   const usage = usageOf(json.usage)
-  return { content, toolCalls, ...(usage ? { usage } : {}), ...(choice.finish_reason ? { finishReason: choice.finish_reason } : {}) }
+  return { content, toolCalls, ...(usage ? { usage } : {}) }
 }
 
 /** A message's content as text: a string, or the text parts of a content array joined. */

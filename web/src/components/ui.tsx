@@ -16,11 +16,10 @@ export function Card({ title, children, actions }: { title?: ReactNode; children
   )
 }
 
-export function Button({ variant = 'default', className = '', ...props }: ButtonHTMLAttributes<HTMLButtonElement> & { variant?: 'default' | 'primary' | 'danger' | 'ghost' }) {
+export function Button({ variant = 'default', className = '', ...props }: ButtonHTMLAttributes<HTMLButtonElement> & { variant?: 'default' | 'primary' | 'ghost' }) {
   const v = {
     default: 'border border-ink-300 bg-white hover:bg-ink-100 dark:border-ink-700 dark:bg-ink-900 dark:hover:bg-ink-800',
     primary: 'bg-amber-500 text-white hover:bg-amber-600',
-    danger: 'bg-red-600 text-white hover:bg-red-700',
     ghost: 'hover:bg-ink-100 dark:hover:bg-ink-800',
   }[variant]
   return <button className={`rounded-md px-3 py-1.5 text-sm disabled:opacity-50 ${v} ${className}`} {...props} />
