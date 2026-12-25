@@ -2,9 +2,9 @@ import type { AubeConfig, Connection } from '@aube/shared'
 import { interpolate } from '../config/interpolate.js'
 import { callTool, listTools, looksLikeBeacon, parseOverviewServers, type DiscoveredTool } from '../mcp/client.js'
 import { addArtifact } from '../run/store.js'
-import type { ToolLoop } from '../run/runner.js'
+import { ToolLoopFailed, type ToolLoop } from '../run/runner.js'
 import { jsonSchemaOf, resultText, runTool, toolsFor, type AubeTool } from '../tools/index.js'
-import { complete, type ChatMessage, type Completion, type ToolDef } from './client.js'
+import { complete, type ChatMessage, type CompleteOptions, type Completion, type ToolDef } from './client.js'
 import type { AppContext } from '../context.js'
 import type { Services } from '../services.js'
 
@@ -101,18 +101,26 @@ export function makeToolLoop(services: () => Services): ToolLoop {
     const messages = [...initial]
     const trace: TraceEntry[] = []
     const usage = { input: 0, output: 0 }
-    const add = (c: Completion) => {
-      usage.input += c.usage?.input ?? 0
-      usage.output += c.usage?.output ?? 0
+    const storeTrace = () => addArtifact(ctx, runId, 'tool_trace', { tools: defs.map((d) => d.function.name), calls: trace })
+    /** One completion, its usage counted. A failure keeps the trace and the usage of the rounds before it. */
+    const ask = async (opts?: CompleteOptions): Promise<Completion> => {
+      try {
+        const c = await complete(ep, messages, opts)
+        usage.input += c.usage?.input ?? 0
+        usage.output += c.usage?.output ?? 0
+        return c
+      } catch (err) {
+        if (trace.length) storeTrace()
+        throw new ToolLoopFailed(err, usage)
+      }
     }
     const finish = (c: Completion): Completion => {
-      addArtifact(ctx, runId, 'tool_trace', { tools: defs.map((d) => d.function.name), calls: trace })
+      storeTrace()
       return { ...c, usage }
     }
 
     for (let round = 1; round <= cfg.llm.max_tool_rounds; round++) {
-      const c = await complete(ep, messages, { tools: defs })
-      add(c)
+      const c = await ask({ tools: defs })
       if (!c.toolCalls.length) return finish(c)
       messages.push({ role: 'assistant', content: c.content || null, tool_calls: c.toolCalls })
       for (const call of c.toolCalls) {
@@ -144,8 +152,6 @@ export function makeToolLoop(services: () => Services): ToolLoop {
 
     // Out of rounds: one last call without tools, asking for the answer.
     messages.push({ role: 'user', content: 'The tool budget for this run is spent. Answer now with the JSON object, using what you have gathered.' })
-    const last = await complete(ep, messages)
-    add(last)
-    return finish(last)
+    return finish(await ask())
   }
 }

@@ -13,6 +13,9 @@ import type { Services } from '../services.js'
 const inFlight = new Set<number>()
 
 export function registerChatRoutes(app: FastifyInstance, ctx: AppContext, svc: Services) {
+  /** Proposals whose tool is running now: claimed before the first await, so each runs once. */
+  const confirming = new Set<number>()
+
   const inference = () => {
     const llm = ctx.config.get().llm
     return llm.base_url ? { available: true as const } : { available: false as const, reason: 'No LLM endpoint is configured yet. Set one in Settings → LLM and press Test.' }
@@ -72,12 +75,18 @@ export function registerChatRoutes(app: FastifyInstance, ctx: AppContext, svc: S
     const m = getMessage(ctx, body.data.messageId)
     if (!m || !m.confirmWith) return reply.code(404).send({ error: 'no such proposal' })
     if (m.confirmedAt) return reply.code(409).send({ error: 'already settled' })
+    if (confirming.has(m.id)) return reply.code(409).send({ error: 'already confirmed and running' })
     if (body.data.decision === 'cancel') {
       settleConfirmation(ctx, m.id, 'Cancelled by the user.', false)
       return { message: getMessage(ctx, m.id) }
     }
-    const step = await runConfirmed(m, { ctx, svc, by: `chat:${m.threadId}`, runId: null })
-    settleConfirmation(ctx, m.id, step.text, step.ok)
+    confirming.add(m.id)
+    try {
+      const step = await runConfirmed(m, { ctx, svc, by: `chat:${m.threadId}`, runId: null })
+      settleConfirmation(ctx, m.id, step.text, step.ok)
+    } finally {
+      confirming.delete(m.id)
+    }
     return { message: getMessage(ctx, m.id) }
   })
 }

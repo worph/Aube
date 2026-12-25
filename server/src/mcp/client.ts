@@ -124,14 +124,28 @@ export interface DiscoveredTool {
   inputSchema?: unknown
 }
 
+/** Far above any real server; stops one whose cursor never ends. */
+const MAX_TOOL_PAGES = 100
+
+/** Every tool of a connection: `tools/list` is paginated, and the SDK returns one page per call. */
 export async function listTools(conn: Connection): Promise<DiscoveredTool[]> {
   return withClient(conn, async (client) => {
-    const { tools } = await client.listTools()
-    return tools.map((t) => ({
-      name: t.name,
-      ...(t.description ? { description: t.description } : {}),
-      ...(t.inputSchema ? { inputSchema: t.inputSchema } : {}),
-    }))
+    const out: DiscoveredTool[] = []
+    let cursor: string | undefined
+    for (let page = 0; page < MAX_TOOL_PAGES; page++) {
+      const { tools, nextCursor } = await client.listTools(cursor ? { cursor } : undefined)
+      for (const t of tools) {
+        out.push({
+          name: t.name,
+          ...(t.description ? { description: t.description } : {}),
+          ...(t.inputSchema ? { inputSchema: t.inputSchema } : {}),
+        })
+      }
+      if (!nextCursor) return out
+      if (nextCursor === cursor) throw new McpError('the server repeats the same tools/list cursor, so its tool list never ends')
+      cursor = nextCursor
+    }
+    throw new McpError(`the server's tool list does not end after ${MAX_TOOL_PAGES} pages`)
   })
 }
 

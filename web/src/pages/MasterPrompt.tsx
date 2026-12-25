@@ -62,11 +62,18 @@ export function MasterPromptPage() {
   }
 
   const restore = async (id: number) => {
-    await restorePrompt(id)
-    const fresh = await qc.fetchQuery({ queryKey: ['prompt'], queryFn: getPrompt })
-    setBody(fresh.body)
-    setViewing(null)
-    setMsg({ ok: true, text: `Restored version ${id} as a new version.` })
+    let restored = false
+    try {
+      await restorePrompt(id)
+      restored = true
+      const fresh = await qc.fetchQuery({ queryKey: ['prompt'], queryFn: getPrompt })
+      setBody(fresh.body)
+      setViewing(null)
+      setMsg({ ok: true, text: `Restored version ${id} as a new version.` })
+    } catch (err) {
+      const reason = (err as Error).message
+      setMsg({ ok: false, text: restored ? `Restored version ${id}, but the page could not be refreshed: ${reason}` : reason })
+    }
   }
 
   return (

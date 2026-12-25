@@ -1,4 +1,4 @@
-import { and, desc, eq, inArray, lt, ne, sql } from 'drizzle-orm'
+import { and, desc, eq, inArray, isNull, lt, ne, or, sql } from 'drizzle-orm'
 import type { BriefListItem, BriefView, NormBlock, NormEvent, ParsedAnswer, RunKind, RunPhase, RunStatus, RunSummary } from '@aube/shared'
 import { toMinutes } from '@aube/shared'
 import { schema } from '../db/index.js'
@@ -6,7 +6,10 @@ import type { AppContext } from '../context.js'
 
 /** Reads and writes of runs, briefs and their day band. The day's brief is derived, never stored twice. */
 
-type RunRow = typeof schema.runs.$inferSelect
+export type RunRow = typeof schema.runs.$inferSelect
+
+/** `failure_class` of a run whose process stopped before it finished. */
+export const INTERRUPTED = 'interrupted'
 
 export function toSummary(r: RunRow): RunSummary {
   return {
@@ -44,6 +47,11 @@ export function updateRun(ctx: AppContext, id: number, patch: Partial<typeof sch
 
 export function getRun(ctx: AppContext, id: number): RunRow | undefined {
   return ctx.db.select().from(schema.runs).where(eq(schema.runs.id, id)).get()
+}
+
+/** Runs recorded as not finished yet, previews included. */
+export function unfinishedRuns(ctx: AppContext): RunRow[] {
+  return ctx.db.select().from(schema.runs).where(inArray(schema.runs.status, ['PENDING', 'RUNNING'])).orderBy(schema.runs.id).all()
 }
 
 export function addArtifact(ctx: AppContext, runId: number, kind: 'messages' | 'raw_answer' | 'tool_trace', body: unknown): void {
@@ -117,12 +125,22 @@ export function dayRunId(ctx: AppContext, date: string): number | undefined {
   return row?.id
 }
 
-/** Whether `date` already has a real (non-preview) run of `phase`, finished or not. For the scheduler. */
+/**
+ * Whether `date` already has a real (non-preview) run of `phase`, finished or not. An interrupted
+ * run does not count: it is to be run again. For the scheduler.
+ */
 export function hasPhaseRun(ctx: AppContext, date: string, phase: RunPhase): boolean {
   return !!ctx.db
     .select({ id: schema.runs.id })
     .from(schema.runs)
-    .where(and(eq(schema.runs.date, date), eq(schema.runs.phase, phase), ne(schema.runs.kind, 'preview')))
+    .where(
+      and(
+        eq(schema.runs.date, date),
+        eq(schema.runs.phase, phase),
+        ne(schema.runs.kind, 'preview'),
+        or(isNull(schema.runs.failureClass), ne(schema.runs.failureClass, INTERRUPTED)),
+      ),
+    )
     .get()
 }
 

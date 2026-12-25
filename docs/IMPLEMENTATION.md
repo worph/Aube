@@ -218,7 +218,8 @@ Normalisation of events and blocks, after `Event.parse` / `Block.parse` per item
   only `.md .png .jpg .jpeg .webp .gif`.
 - `write(path, content, by)`: text as UTF-8, images as base64 in the tool argument. Enforce the
   caps, write to a temp file and rename, then journal. `delete` journals the full content first.
-  `restore(journal_id)` writes back that version as a new journal row.
+  `restore(journal_id)` writes back that version the same way, as a new journal row. If journaling
+  fails, the previous content is put back.
 - `MEMORY.md` is created on first boot with a header stating the rule ("context, never status",
   "one line per file"). Aube doesn't rebuild it. The backend and the chat are told to keep it
   current, and `memory_list` flags files missing from the index, so drift is visible without
@@ -299,7 +300,8 @@ Usage is read from the standard `usage` field when present.
 The loop: send → for each `tool_calls` item, run it (Aube tools in-process, connection tools
 through the MCP client, with namespaced names `beacon__trello-mcp__search_cards` mapped back) →
 append `tool` messages → repeat until a message without tool calls or `max_tool_rounds`. The final
-message must match the contract. Every call goes to `run_artifacts.tool_trace`.
+message must match the contract. Every call goes to `run_artifacts.tool_trace`, also when a later
+LLM call fails (one trace per attempt).
 
 ### 8.3 The chat in text mode
 
@@ -345,6 +347,9 @@ of the same date if there is one (headline + wake-up), and the master prompt, fe
 - **Catch-up on boot**: after `run_at` with no morning run for today → run now. After `evening_at`
   (and before midnight) with no evening run for tomorrow → run now. After `notify_at` with a
   ready, un-notified day brief → notify now.
+- **Interrupted runs**: runs live in memory only, so on boot, before the catch-up, every `PENDING` or
+  `RUNNING` row becomes `FAILED` with class `interrupted`. It does not count as "already ran": the
+  catch-up runs it again if it is due, else it gets a failure brief.
 - An evening run is notified as soon as it is done; its busy back-off deadline is midnight. A
   morning run keeps `notify_at` (or as soon as it is ready, if later).
 - The day's brief (`dayRunId`): the latest finished non-preview run of the date with a non-failure

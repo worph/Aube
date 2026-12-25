@@ -55,7 +55,15 @@ export class ConfigStore {
 
   /** Validate `next` and write it. Resolves with the saved (raw) config. */
   save(next: unknown): Promise<AubeConfig> {
-    const run = this.chain.then(() => this.write(next))
+    return this.update(() => next)
+  }
+
+  /**
+   * Save what `change` makes of the current (raw) config. It is read once every earlier save has
+   * landed, so concurrent partial changes add up instead of undoing each other.
+   */
+  update(change: (current: AubeConfig) => unknown): Promise<AubeConfig> {
+    const run = this.chain.then(() => this.write(change(this.raw())))
     this.chain = run.catch(() => undefined)
     return run
   }

@@ -169,7 +169,8 @@ Robot, Mealie, wger…). Aube cannot add a source.
 - **Failure classes**: `auth` (the backend refused the bearer: `secret_set LLM_API_KEY`, then
   `llm_test`) · `unreachable` (wrong `llm.base_url`, or the backend is down: `llm_test`) · `busy`
   (the backend stayed busy until the notification time) · `error` (the backend failed twice) ·
-  `parse-failed` (the answer could not be used). A failed run still stores a "no brief" brief.
+  `parse-failed` (the answer could not be used) · `interrupted` (Aube restarted during the run; it is
+  run again if still due). A failed run still stores a "no brief" brief, unless it is run again after a restart.
 - **A source is missing from the brief**: `backend_ask` for the backend's tools (topic `sources`),
   then make the master prompt name the source.
 - **The brief forgets what I told it**: put it in memory (`memory_write`, with a line in

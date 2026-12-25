@@ -1,8 +1,8 @@
 import { addDays, atLocal, localDate, weekdayName, parseAnswer, type ParsedAnswer, type RunKind, type RunPhase } from '@aube/shared'
-import { AUTH_RE, complete, LlmError, RUN_AUTH_MAX_CHARS, type ChatMessage, type Completion, type FailureClass, type LlmEndpoint } from '../llm/client.js'
+import { AUTH_RE, complete, LlmError, RUN_AUTH_MAX_CHARS, type ChatMessage, type Completion, type FailureClass, type LlmEndpoint, type Usage } from '../llm/client.js'
 import { extractJson } from '../llm/extract.js'
 import { buildRunMessages } from './messages.js'
-import { addArtifact, createRun, getRun, saveBrief, updateRun } from './store.js'
+import { addArtifact, briefView, createRun, getRun, INTERRUPTED, saveBrief, unfinishedRuns, updateRun, type RunRow } from './store.js'
 import type { AppContext } from '../context.js'
 
 /**
@@ -19,6 +19,17 @@ import type { AppContext } from '../context.js'
 
 export type ToolLoop = (ctx: AppContext, ep: LlmEndpoint, messages: ChatMessage[], runId: number) => Promise<Completion>
 
+/** A tool loop that failed part-way: the error behind it, and the tokens its earlier rounds used. */
+export class ToolLoopFailed extends Error {
+  constructor(
+    readonly reason: unknown,
+    readonly usage: Usage,
+  ) {
+    super(reason instanceof Error ? reason.message : String(reason))
+    this.name = 'ToolLoopFailed'
+  }
+}
+
 export interface RunnerOptions {
   sleep?: (ms: number) => Promise<void>
   /** Called once a non-preview run has a stored brief (READY or FAILED). */
@@ -32,6 +43,8 @@ export class RunBusy extends Error {
     super(`a run is already in progress (#${activeRunId})`)
   }
 }
+
+const INTERRUPTED_TEXT = 'Aube stopped or restarted while this run was in progress'
 
 export class Runner {
   /** The one real (non-preview) run allowed at a time. */
@@ -80,6 +93,33 @@ export class Runner {
     return run.id
   }
 
+  /**
+   * On boot: settle the runs a previous process left unfinished (runs live in memory only). Returns
+   * the real ones left without a brief; the scheduler runs them again or stores their failure brief.
+   */
+  settleInterrupted(): RunRow[] {
+    const left: RunRow[] = []
+    for (const run of unfinishedRuns(this.ctx)) {
+      if (this.running.has(run.id)) continue
+      const readyAt = this.ctx.now().toISOString()
+      const brief = briefView(this.ctx, run.id)
+      if (brief) {
+        // Stopped between storing the brief and recording it: the run did finish.
+        updateRun(this.ctx, run.id, { status: brief.shape === 'failure' ? 'FAILED' : 'READY', readyAt })
+        continue
+      }
+      updateRun(this.ctx, run.id, { status: 'FAILED', readyAt, failureClass: INTERRUPTED, failureText: INTERRUPTED_TEXT })
+      this.ctx.log(`run #${run.id} (${run.phase}, ${run.date}) was interrupted by a restart`)
+      if (run.kind !== 'preview') left.push(run)
+    }
+    return left
+  }
+
+  /** The failure brief of an interrupted run that is not run again (invariant 3). */
+  storeInterruptedBrief(run: RunRow): void {
+    this.saveFailureBrief(run.id, run.date, run.startedAt, INTERRUPTED, INTERRUPTED_TEXT)
+  }
+
   private async execute(runId: number, kind: RunKind, date: string, phase: RunPhase): Promise<void> {
     const ctx = this.ctx
     const cfg = ctx.config.get()
@@ -109,7 +149,13 @@ export class Runner {
       let completion: Completion
       try {
         completion = this.opts.toolLoop && cfg.llm.tool_mode === 'aube' ? await this.opts.toolLoop(ctx, ep, messages, runId) : await complete(ep, messages)
-      } catch (err) {
+      } catch (thrown) {
+        let err = thrown
+        if (thrown instanceof ToolLoopFailed) {
+          tokensIn += thrown.usage.input
+          tokensOut += thrown.usage.output
+          err = thrown.reason
+        }
         const e = err instanceof LlmError ? err : new LlmError((err as Error).message, 'error')
         if (await retry(e)) continue
         return this.fail(runId, date, started, e.cls, e.message, { tokensIn, tokensOut })
@@ -186,28 +232,7 @@ export class Runner {
 
   private fail(runId: number, date: string, started: Date, cls: FailureClass, text: string, usage?: { tokensIn: number; tokensOut: number }) {
     const now = this.ctx.now()
-    const evening = getRun(this.ctx, runId)?.phase === 'evening'
-    const what = evening ? 'evening preview' : 'brief'
-    const why: Record<FailureClass, string> = {
-      auth: 'the LLM backend refused the login',
-      unreachable: 'the LLM backend could not be reached',
-      busy: evening ? 'the LLM backend stayed busy until midnight' : 'the LLM backend stayed busy until the notification time',
-      error: 'the LLM backend failed twice',
-      'parse-failed': 'the answer could not be used',
-    }
-    saveBrief(this.ctx, runId, date, {
-      shape: 'failure',
-      asOf: started.toISOString(),
-      answer: {
-        title: `⚠️ ${weekdayName(date)} ${date}: no ${what}`,
-        headline: evening ? `No evening preview: ${why[cls]}.` : `No brief today: ${why[cls]}.`,
-        markdown: `## No ${what}${evening ? '' : ' today'}\n\nThe ${what} could not be prepared because ${why[cls]}.\n\n**Class:** \`${cls}\`\n\n**Detail:**\n\n\`\`\`\n${text.slice(0, 2000)}\n\`\`\`\n\nCheck Settings → LLM and press **Test**, then **Run now** on the Briefs page.`,
-        sources: [],
-        events: [],
-        blocks: [],
-        dropped: 0,
-      },
-    })
+    this.saveFailureBrief(runId, date, started.toISOString(), cls, text)
     updateRun(this.ctx, runId, {
       status: 'FAILED',
       readyAt: now.toISOString(),
@@ -218,6 +243,33 @@ export class Runner {
       outputTokens: usage?.tokensOut || null,
     })
     this.ctx.log(`run #${runId} failed [${cls}]: ${text.slice(0, 200)}`)
+  }
+
+  private saveFailureBrief(runId: number, date: string, asOf: string, cls: FailureClass | typeof INTERRUPTED, text: string) {
+    const evening = getRun(this.ctx, runId)?.phase === 'evening'
+    const what = evening ? 'evening preview' : 'brief'
+    const why: Record<FailureClass | typeof INTERRUPTED, string> = {
+      auth: 'the LLM backend refused the login',
+      unreachable: 'the LLM backend could not be reached',
+      busy: evening ? 'the LLM backend stayed busy until midnight' : 'the LLM backend stayed busy until the notification time',
+      error: 'the LLM backend failed twice',
+      'parse-failed': 'the answer could not be used',
+      interrupted: 'Aube restarted during the run',
+    }
+    const next = cls === INTERRUPTED ? 'Press **Run now** on the Briefs page.' : 'Check Settings → LLM and press **Test**, then **Run now** on the Briefs page.'
+    saveBrief(this.ctx, runId, date, {
+      shape: 'failure',
+      asOf,
+      answer: {
+        title: `⚠️ ${weekdayName(date)} ${date}: no ${what}`,
+        headline: evening ? `No evening preview: ${why[cls]}.` : `No brief today: ${why[cls]}.`,
+        markdown: `## No ${what}${evening ? '' : ' today'}\n\nThe ${what} could not be prepared because ${why[cls]}.\n\n**Class:** \`${cls}\`\n\n**Detail:**\n\n\`\`\`\n${text.slice(0, 2000)}\n\`\`\`\n\n${next}`,
+        sources: [],
+        events: [],
+        blocks: [],
+        dropped: 0,
+      },
+    })
   }
 }
 

@@ -151,11 +151,7 @@ export class MemoryStore {
     const before = await this.rawBefore(abs)
     const total = (await this.totalBytes()) - (before?.length ?? 0) + buf.length
     if (total > cfg.max_total_mb * 1024 * 1024) throw new MemoryError(`memory would exceed its ${cfg.max_total_mb} MB limit`)
-    await fs.mkdir(path.dirname(abs), { recursive: true })
-    const tmp = `${abs}.tmp-${process.pid}-${Date.now()}`
-    await fs.writeFile(tmp, buf)
-    await fs.rename(tmp, abs)
-    this.journal(rel, 'write', kind, before, buf, actor)
+    await this.replace(abs, before, buf, () => this.journal(rel, 'write', kind, before, buf, actor))
     return { path: rel, size: buf.length, created: !before }
   }
 
@@ -163,8 +159,14 @@ export class MemoryStore {
     const { rel, abs, kind } = this.resolve(input)
     const before = await this.rawBefore(abs)
     if (!before) throw new MemoryError(`no such memory file: ${rel}`)
-    await fs.rm(abs)
-    this.journal(rel, 'delete', kind, before, null, actor)
+    // Journal first: once the file is gone, this row is the only copy of its content.
+    const entry = this.journal(rel, 'delete', kind, before, null, actor)
+    try {
+      await fs.rm(abs)
+    } catch (err) {
+      this.unjournal(entry)
+      throw err
+    }
     await this.pruneEmptyDirs(path.dirname(abs))
     return { path: rel }
   }
@@ -207,9 +209,7 @@ export class MemoryStore {
     const { rel, abs, kind } = this.resolve(v.path)
     const buf = v.encoding === 'utf8' ? Buffer.from(v.content, 'utf8') : Buffer.from(v.content, 'base64')
     const before = await this.rawBefore(abs)
-    await fs.mkdir(path.dirname(abs), { recursive: true })
-    await fs.writeFile(abs, buf)
-    this.journal(rel, 'restore', kind, before, buf, actor)
+    await this.replace(abs, before, buf, () => this.journal(rel, 'restore', kind, before, buf, actor))
     return { path: rel }
   }
 
@@ -237,13 +237,56 @@ export class MemoryStore {
     }
   }
 
-  private journal(rel: string, action: 'write' | 'delete' | 'restore', kind: 'md' | 'image', before: Buffer | null, after: Buffer | null, actor: Actor) {
+  /** Put `after` in place, then journal it; when journaling fails, the previous state comes back. */
+  private async replace(abs: string, before: Buffer | null, after: Buffer, journal: () => void): Promise<void> {
+    await this.putFile(abs, after)
+    try {
+      journal()
+    } catch (err) {
+      try {
+        if (before) await this.putFile(abs, before)
+        else {
+          await fs.rm(abs, { force: true })
+          await this.pruneEmptyDirs(path.dirname(abs))
+        }
+      } catch (undoErr) {
+        this.ctx.log(`memory: could not undo an unjournaled change to ${abs}: ${(undoErr as Error).message}`)
+      }
+      throw err
+    }
+  }
+
+  /** Temp file + rename, so a crash never leaves a half-written file. */
+  private async putFile(abs: string, buf: Buffer): Promise<void> {
+    await fs.mkdir(path.dirname(abs), { recursive: true })
+    const tmp = `${abs}.tmp-${process.pid}-${Date.now()}`
+    try {
+      await fs.writeFile(tmp, buf)
+      await fs.rename(tmp, abs)
+    } catch (err) {
+      await fs.rm(tmp, { force: true }).catch(() => undefined)
+      throw err
+    }
+  }
+
+  /** Record a change; returns the row's id. */
+  private journal(rel: string, action: 'write' | 'delete' | 'restore', kind: 'md' | 'image', before: Buffer | null, after: Buffer | null, actor: Actor): number {
     const encoding = kind === 'md' ? 'utf8' : 'base64'
     const enc = (b: Buffer | null) => (b === null ? null : encoding === 'utf8' ? b.toString('utf8') : b.toString('base64'))
-    this.ctx.db
+    return this.ctx.db
       .insert(schema.memoryJournal)
       .values({ path: rel, action, before: enc(before), after: enc(after), encoding, by: actor.by, runId: actor.runId ?? null, at: this.ctx.now().toISOString() })
-      .run()
+      .returning({ id: schema.memoryJournal.id })
+      .get().id
+  }
+
+  /** Drop the row of a change that did not happen. Never throws: the caller is reporting the original error. */
+  private unjournal(id: number): void {
+    try {
+      this.ctx.db.delete(schema.memoryJournal).where(eq(schema.memoryJournal.id, id)).run()
+    } catch (err) {
+      this.ctx.log(`memory: journal entry #${id} records a delete that failed and could not be removed: ${(err as Error).message}`)
+    }
   }
 
   private async pruneEmptyDirs(dir: string) {

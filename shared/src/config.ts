@@ -10,6 +10,16 @@ import { z } from 'zod'
 
 export const HHMM = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'expected HH:MM (24h)')
 
+/** A zone this runtime knows: an unknown one makes every date computation and cron job throw. */
+function isTimeZone(timeZone: string): boolean {
+  try {
+    new Intl.DateTimeFormat('en', { timeZone })
+    return true
+  } catch {
+    return false
+  }
+}
+
 export const ConnectionSchema = z
   .object({
     transport: z.enum(['http', 'stdio']).default('http'),
@@ -40,7 +50,11 @@ export const AddonSchema = z.object({
 export type Addon = z.infer<typeof AddonSchema>
 
 export const ConfigSchema = z.object({
-  timezone: z.string().default('Europe/Paris'),
+  // A `${VAR}` reference is only resolved at use time, so it cannot be checked here.
+  timezone: z
+    .string()
+    .refine((tz) => REF.test(tz) || isTimeZone(tz), 'unknown time zone, expected an IANA name such as Europe/Paris')
+    .default('Europe/Paris'),
   run_at: HHMM.default('05:00'),
   notify_at: HHMM.default('07:00'),
   morning_run: z.boolean().default(true),

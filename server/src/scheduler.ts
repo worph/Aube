@@ -1,6 +1,6 @@
 import { Cron } from 'croner'
 import { addDays, atLocal, localDate, type RunPhase, type ScheduleInfo } from '@aube/shared'
-import { getRun, hasPhaseRun, pruneArtifacts, toSummary } from './run/store.js'
+import { getRun, hasPhaseRun, pruneArtifacts, toSummary, type RunRow } from './run/store.js'
 import { RunBusy, type Runner } from './run/runner.js'
 import type { Notifier } from './notify/index.js'
 import type { AppContext } from './context.js'
@@ -11,7 +11,8 @@ import type { AppContext } from './context.js'
  *  - `run_at`: the morning run for today (unless `morning_run: false`);
  *  - `notify_at`: notify the day's brief if it has not been yet;
  *  - `evening_at` (optional, v1.1): the evening preview for tomorrow, notified as soon as it is ready.
- * "Already ran" is per phase. On boot it catches up on all three.
+ * "Already ran" is per phase. On boot it settles the runs a restart interrupted, then catches up on
+ * all three.
  */
 export class Scheduler {
   private run: Cron | null = null
@@ -26,9 +27,10 @@ export class Scheduler {
   ) {}
 
   start(): void {
+    const interrupted = this.runner.settleInterrupted()
     this.rebuild()
     this.ctx.config.onChange(() => this.rebuild())
-    this.catchUp()
+    this.catchUp(interrupted)
     this.prune()
   }
 
@@ -93,7 +95,8 @@ export class Scheduler {
     this.notifier.notifyDue(this.today())
   }
 
-  catchUp(): void {
+  /** `interrupted`: runs a restart cut short; those not run again here get a failure brief. */
+  catchUp(interrupted: RunRow[] = []): void {
     const cfg = this.ctx.config.get()
     const now = this.ctx.now()
     const date = this.today()
@@ -116,6 +119,9 @@ export class Scheduler {
       } else {
         this.fire('evening', tomorrow)
       }
+    }
+    for (const run of interrupted) {
+      if (!hasPhaseRun(this.ctx, run.date, run.phase)) this.runner.storeInterruptedBrief(run)
     }
     if (now >= atLocal(date, cfg.notify_at, cfg.timezone)) this.notifier.notifyDue(date)
   }

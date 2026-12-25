@@ -122,8 +122,11 @@ export const chatTools = [
       return `Change these settings:\n\n${configChanges(before, next).join('\n') || '(no change)'}`
     },
     handler: async ({ patch }, t) => {
-      const before = t.ctx.config.raw()
-      const saved = await t.ctx.config.save(deepMerge(before, patch))
+      let before: unknown
+      const saved = await t.ctx.config.update((current) => {
+        before = current
+        return deepMerge(current, patch)
+      })
       return text(`Saved:\n${configChanges(before, saved).join('\n') || '(no change)'}`)
     },
   }),
