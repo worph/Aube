@@ -137,6 +137,7 @@ function History({ path, onRestored, onError }: { path: string | null; onRestore
 function EntryDiff({ entry }: { entry: JournalEntry }) {
   const before = useQuery({ queryKey: ['memv', entry.id, 'before'], queryFn: () => getMemoryVersion(entry.id, 'before') })
   const after = useQuery({ queryKey: ['memv', entry.id, 'after'], queryFn: () => getMemoryVersion(entry.id, 'after') })
+  if (before.isError || after.isError) return <Status ok={false}>{((before.error ?? after.error) as Error).message}</Status>
   if (!before.data || !after.data) return <p className="text-ink-500">Loading…</p>
   if (entry.encoding === 'base64') {
     return (

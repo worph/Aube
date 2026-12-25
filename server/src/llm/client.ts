@@ -32,6 +32,14 @@ export class LlmError extends Error {
 export const AUTH_RE =
   /failed to authenticate|oauth session|not logged in|please run \/login|invalid api key|authentication_error|unauthori[sz]ed|invalid_api_key/i
 
+/**
+ * An answer matching `AUTH_RE` is a login complaint only when shorter than this (characters); a
+ * longer one may merely mention the words. The probe asks for a single word, a run for a whole
+ * brief, and each has its own limit.
+ */
+export const PROBE_AUTH_MAX_CHARS = 300
+export const RUN_AUTH_MAX_CHARS = 500
+
 export interface LlmEndpoint {
   baseUrl: string
   apiKey: string
@@ -226,7 +234,7 @@ export async function probe(ep: LlmEndpoint): Promise<ProbeResult> {
       maxTokens: 5,
       timeoutMs: Math.min(ep.timeoutS * 1000, 120_000),
     })
-    if (AUTH_RE.test(c.content) && c.content.length < 300) return { ok: false, error: c.content, cls: 'auth', ms: Date.now() - started, ...(models ? { models } : {}) }
+    if (AUTH_RE.test(c.content) && c.content.length < PROBE_AUTH_MAX_CHARS) return { ok: false, error: c.content, cls: 'auth', ms: Date.now() - started, ...(models ? { models } : {}) }
     return { ok: true, reply: c.content.slice(0, 200), ms: Date.now() - started, ...(models ? { models } : {}) }
   } catch (err) {
     const e = err instanceof LlmError ? err : classifyThrown(err, 120_000)

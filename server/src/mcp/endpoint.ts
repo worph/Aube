@@ -6,6 +6,7 @@ import type { AubeConfig } from '@aube/shared'
 import { error, runTool, toolsFor, type AubeTool, type Scope, type ToolContext, type ToolResult } from '../tools/index.js'
 import type { AppContext } from '../context.js'
 import type { Services } from '../services.js'
+import { VERSION } from '../version.js'
 
 /**
  * Aube's two MCP endpoints (ARCHITECTURE §6.4). Ported from Newsdesk `api/admin-mcp.ts`: stateless
@@ -81,7 +82,7 @@ function serve(app: FastifyInstance, ctx: AppContext, s: Surface) {
   }
 
   app.post(s.path, { preHandler: guard }, async (req, reply) => {
-    const server = new McpServer({ name: s.name, version: '1.2.2' }, { instructions: s.instructions })
+    const server = new McpServer({ name: s.name, version: VERSION }, { instructions: s.instructions })
     const t = s.context()
     for (const tool of toolsFor(s.scope)) {
       server.registerTool(

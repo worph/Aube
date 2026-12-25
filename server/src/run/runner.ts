@@ -1,5 +1,5 @@
 import { addDays, atLocal, localDate, weekdayName, parseAnswer, type ParsedAnswer, type RunKind, type RunPhase } from '@aube/shared'
-import { AUTH_RE, complete, LlmError, type ChatMessage, type Completion, type FailureClass, type LlmEndpoint } from '../llm/client.js'
+import { AUTH_RE, complete, LlmError, RUN_AUTH_MAX_CHARS, type ChatMessage, type Completion, type FailureClass, type LlmEndpoint } from '../llm/client.js'
 import { extractJson } from '../llm/extract.js'
 import { buildRunMessages } from './messages.js'
 import { addArtifact, createRun, getRun, saveBrief, updateRun } from './store.js'
@@ -123,7 +123,7 @@ export class Runner {
       if (parsed.ok) return this.succeed(runId, date, started, 'contract', parsed.answer, { tokensIn, tokensOut })
 
       // A short answer that is a login complaint is the backend's state, not the brief (Touchstone).
-      if (AUTH_RE.test(completion.content) && completion.content.length < 500) {
+      if (AUTH_RE.test(completion.content) && completion.content.length < RUN_AUTH_MAX_CHARS) {
         return this.fail(runId, date, started, 'auth', completion.content.trim(), { tokensIn, tokensOut })
       }
       if (!parseRetried) {

@@ -39,7 +39,7 @@ export function functionName(raw: string, taken: Set<string>): string {
 }
 
 /** Tools of one connection, with schemas. Behind a Beacon they come from `server_doc` per server. */
-export async function connectionTools(conn: Connection): Promise<Array<DiscoveredTool & { callName: string }>> {
+export async function connectionTools(conn: Connection, log: (m: string) => void): Promise<Array<DiscoveredTool & { callName: string }>> {
   const top = await listTools(conn)
   if (!looksLikeBeacon(top)) return top.map((t) => ({ ...t, callName: t.name }))
   const direct = { ...conn, via: 'direct' as const }
@@ -56,8 +56,9 @@ export async function connectionTools(conn: Connection): Promise<Array<Discovere
         const callName = t.name.includes('__') ? t.name : `${server}__${t.name}`
         out.push({ name: callName, callName, ...(t.description ? { description: t.description } : {}), ...(t.inputSchema ? { inputSchema: t.inputSchema } : {}) })
       }
-    } catch {
+    } catch (err) {
       // One server without a usable doc must not cost the others.
+      log(`tool loop: tools of Beacon server "${server}" unavailable: ${(err as Error).message}`)
     }
   }
   return out
@@ -77,7 +78,7 @@ async function buildToolset(cfg: AubeConfig, log: (m: string) => void): Promise<
     if (!raw) continue
     const conn = interpolate(raw)
     try {
-      for (const t of await connectionTools(conn)) {
+      for (const t of await connectionTools(conn, log)) {
         const name = functionName(`${connName}__${t.callName}`, taken)
         defs.push({
           type: 'function',

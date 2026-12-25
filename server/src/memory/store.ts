@@ -133,7 +133,8 @@ export class MemoryStore {
     let buf: Buffer
     try {
       buf = await fs.readFile(abs)
-    } catch {
+    } catch (err) {
+      if (!isMissing(err)) throw err
       throw new MemoryError(`no such memory file: ${rel}`)
     }
     if (kind === 'md') return { kind, path: rel, text: buf.toString('utf8') }
@@ -226,10 +227,12 @@ export class MemoryStore {
     return (await this.list()).reduce((n, f) => n + f.size, 0)
   }
 
+  /** The current content, or null when there is no such file. Any other read error propagates: journaled as null, it would lose the content. */
   private async rawBefore(abs: string): Promise<Buffer | null> {
     try {
       return await fs.readFile(abs)
-    } catch {
+    } catch (err) {
+      if (!isMissing(err)) throw err
       return null
     }
   }
@@ -253,6 +256,12 @@ export class MemoryStore {
       dir = path.dirname(dir)
     }
   }
+}
+
+/** The file does not exist. ENOTDIR: a parent in its path is a file, so nothing can be there. */
+function isMissing(err: unknown): boolean {
+  const code = (err as NodeJS.ErrnoException).code
+  return code === 'ENOENT' || code === 'ENOTDIR'
 }
 
 function decodeBase64(content: string): Buffer {

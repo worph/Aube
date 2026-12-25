@@ -1,6 +1,6 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useState, type ReactNode } from 'react'
-import type { Addon, AubeConfig, Connection } from '@aube/shared'
+import { MANAGED_SECRETS, type Addon, type AubeConfig, type Connection } from '@aube/shared'
 import { ApiError, getConfig, getSecrets, putSecret, saveConfig, testAddon, testConnection, testLlm, type ConnectionProbe, type LlmProbe, type SecretStatus } from '../api'
 import { Button, Card, Field, Input, Select, Status, Textarea } from '../components/ui'
 
@@ -537,7 +537,7 @@ function AddonRow({ addon, connections, savedEqual, onChange, onRemove }: { addo
 function SecretsSection({ onChange }: { onChange: () => void }) {
   const qc = useQueryClient()
   const q = useQuery({ queryKey: ['secrets'], queryFn: getSecrets })
-  const rows = (q.data?.secrets ?? []).filter((s) => s.name !== 'AUBE_MCP_TOKEN')
+  const rows = (q.data?.secrets ?? []).filter((s) => !MANAGED_SECRETS.includes(s.name))
   return (
     <Card title="Secrets">
       <p className="mb-3 text-sm text-ink-500">

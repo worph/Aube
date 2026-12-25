@@ -31,7 +31,10 @@ export class ConfigStore {
   private chain: Promise<unknown> = Promise.resolve()
   private listeners = new Set<(cfg: AubeConfig) => void>()
 
-  constructor(readonly file: string) {
+  constructor(
+    readonly file: string,
+    private readonly log: (msg: string) => void = console.log,
+  ) {
     this.current = this.load()
   }
 
@@ -96,8 +99,9 @@ export class ConfigStore {
     for (const fn of this.listeners) {
       try {
         fn(cfg)
-      } catch {
-        /* a listener failing must not fail the save */
+      } catch (err) {
+        // A listener failing must not fail the save.
+        this.log(`config: a change listener failed: ${(err as Error).message}`)
       }
     }
   }

@@ -2,6 +2,9 @@ import { api } from './api'
 
 /** Web push in the browser, ported from Newsdesk web/src/push.ts. */
 
+/** Why the service worker could not be registered; `subscribeToPush` reports it. */
+let registrationError: Error | null = null
+
 export function pushSupported(): boolean {
   return 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window
 }
@@ -9,8 +12,11 @@ export function pushSupported(): boolean {
 export async function registerServiceWorker(): Promise<ServiceWorkerRegistration | undefined> {
   if (!('serviceWorker' in navigator)) return undefined
   try {
-    return await navigator.serviceWorker.register('/sw.js')
-  } catch {
+    const registration = await navigator.serviceWorker.register('/sw.js')
+    registrationError = null
+    return registration
+  } catch (err) {
+    registrationError = err as Error
     return undefined
   }
 }
@@ -33,6 +39,10 @@ export async function subscribeToPush(): Promise<{ ok: boolean; reason?: string 
   if (!pushSupported()) return { ok: false, reason: 'This browser does not support web push (on iOS, install the app to the home screen first).' }
   const permission = await Notification.requestPermission()
   if (permission !== 'granted') return { ok: false, reason: 'Notifications were not allowed for this site.' }
+  // `ready` never settles without an active worker. One from an earlier visit still works.
+  if (registrationError && !(await navigator.serviceWorker.getRegistration())?.active) {
+    return { ok: false, reason: `The service worker could not be registered: ${registrationError.message}` }
+  }
   const registration = await navigator.serviceWorker.ready
   const { publicKey } = await api<{ publicKey: string }>('/api/v1/push/key')
   const existing = await registration.pushManager.getSubscription()

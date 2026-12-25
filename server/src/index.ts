@@ -11,7 +11,7 @@ const log = (msg: string) => console.log(`[aube] ${msg}`)
 async function main() {
   const paths = pathsFor(process.env.AUBE_DATA_DIR ?? './data')
   firstBoot(paths, log)
-  const config = new ConfigStore(paths.config)
+  const config = new ConfigStore(paths.config, log)
   const db = openDb(paths.db)
   const ctx: AppContext = { paths, config, db, log, now: () => new Date() }
   const svc = makeServices(ctx)

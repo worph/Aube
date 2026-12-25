@@ -1,5 +1,6 @@
 import { randomBytes } from 'node:crypto'
 import { appendFileSync, existsSync, mkdirSync, writeFileSync } from 'node:fs'
+import { MANAGED_SECRETS } from '@aube/shared'
 import type { Paths } from './paths.js'
 import { CONFIG_TEMPLATE, MASTER_PROMPT_TEMPLATE, MEMORY_INDEX_TEMPLATE } from './config/template.js'
 import { loadSecrets } from './config/secrets.js'
@@ -26,7 +27,7 @@ export function firstBoot(paths: Paths, log: (msg: string) => void = console.log
 
   loadSecrets(paths.secrets)
   // Not only on first boot: an install that predates the admin endpoint gets its token on upgrade.
-  for (const name of ['AUBE_MCP_TOKEN', 'AUBE_ADMIN_MCP_TOKEN']) {
+  for (const name of MANAGED_SECRETS) {
     if (process.env[name]) continue
     const token = randomBytes(32).toString('hex')
     appendFileSync(paths.secrets, `${name}=${token}\n`, { mode: 0o600 })

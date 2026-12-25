@@ -3,6 +3,7 @@ import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
 import type { Transport } from '@modelcontextprotocol/sdk/shared/transport.js'
 import type { Connection } from '@aube/shared'
+import { VERSION } from '../version.js'
 
 /**
  * The MCP client every outward call goes through: Settings probes, add-ons, and the tool loop of
@@ -51,7 +52,7 @@ function transportFor(conn: Connection): Transport {
 }
 
 export async function withClient<T>(conn: Connection, fn: (client: Client) => Promise<T>): Promise<T> {
-  const client = new Client({ name: 'aube', version: '1.1.0' })
+  const client = new Client({ name: 'aube', version: VERSION })
   try {
     await client.connect(transportFor(conn))
     return await fn(client)

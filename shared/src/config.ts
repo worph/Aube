@@ -87,6 +87,9 @@ export const ConfigSchema = z.object({
 })
 export type AubeConfig = z.infer<typeof ConfigSchema>
 
+/** Variables managed by Aube itself (and by the store's secret generator); not editable from the browser. */
+export const MANAGED_SECRETS: readonly string[] = ['AUBE_MCP_TOKEN', 'AUBE_ADMIN_MCP_TOKEN']
+
 /**
  * Fields that hold credentials. `*` matches any key at that level. A value there must be empty or
  * contain a `${VAR}` reference — a literal secret is refused at save time.

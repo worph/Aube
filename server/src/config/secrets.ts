@@ -1,4 +1,5 @@
 import { chmodSync, existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
+import { MANAGED_SECRETS } from '@aube/shared'
 
 /**
  * `data/secrets.env`: values for the `${VAR}` references in config.yaml that the container
@@ -11,8 +12,6 @@ import { chmodSync, existsSync, readFileSync, renameSync, writeFileSync } from '
  */
 
 const NAME = /^[A-Za-z_][A-Za-z0-9_]*$/
-/** Managed by Aube itself (and by the store's secret generator); not editable from the browser. */
-const RESERVED = new Set(['AUBE_MCP_TOKEN', 'AUBE_ADMIN_MCP_TOKEN'])
 
 /** Names whose current value came from secrets.env, not from the container environment. */
 const fromFile = new Set<string>()
@@ -42,7 +41,7 @@ export class SecretRefused extends Error {}
 /** Set (or, with an empty value, clear) one variable in secrets.env and in this process. */
 export function setSecret(file: string, name: string, value: string): void {
   if (!NAME.test(name)) throw new SecretRefused(`"${name}" is not a variable name`)
-  if (RESERVED.has(name)) throw new SecretRefused(`${name} is managed by Aube and cannot be set here`)
+  if (MANAGED_SECRETS.includes(name)) throw new SecretRefused(`${name} is managed by Aube and cannot be set here`)
   if (/[\r\n]/.test(value)) throw new SecretRefused('the value must be a single line')
   if (secretSource(name) === 'env') throw new SecretRefused(`${name} is set in the container environment, which always wins; change it there`)
 
