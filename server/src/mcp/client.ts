@@ -51,14 +51,35 @@ function transportFor(conn: Connection): Transport {
   })
 }
 
+/** How long a finished call may wait for the server to end its session. */
+const TERMINATE_TIMEOUT_MS = 2_000
+
+/**
+ * End the server-side session, which `client.close()` does not do. Best effort: errors are ignored,
+ * and a request still pending at the timeout is aborted by the `client.close()` that follows.
+ */
+async function endSession(transport: StreamableHTTPClientTransport): Promise<void> {
+  let timer: NodeJS.Timeout | undefined
+  await Promise.race([
+    transport.terminateSession().catch(() => undefined),
+    new Promise<void>((resolve) => {
+      timer = setTimeout(resolve, TERMINATE_TIMEOUT_MS)
+    }),
+  ])
+  clearTimeout(timer)
+}
+
 export async function withClient<T>(conn: Connection, fn: (client: Client) => Promise<T>): Promise<T> {
   const client = new Client({ name: 'aube', version: VERSION })
+  let transport: Transport | undefined
   try {
-    await client.connect(transportFor(conn))
+    transport = transportFor(conn)
+    await client.connect(transport)
     return await fn(client)
   } catch (err) {
     throw classifyError(err)
   } finally {
+    if (transport instanceof StreamableHTTPClientTransport) await endSession(transport)
     await client.close().catch(() => undefined)
   }
 }
