@@ -1,4 +1,5 @@
-import { promises as fs, readdirSync } from 'node:fs'
+import { promises as fs, readFileSync, readdirSync, writeFileSync } from 'node:fs'
+import path from 'node:path'
 import Fastify from 'fastify'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { buildApp } from '../src/app.js'
@@ -16,6 +17,7 @@ import { makeContext } from './helpers.js'
 let closers: Array<() => unknown> = []
 afterEach(async () => {
   vi.restoreAllMocks()
+  vi.unstubAllEnvs()
   await Promise.all(closers.map((c) => c()))
   closers = []
 })
@@ -30,15 +32,19 @@ describe('memory when a step fails', () => {
     return { ctx, mem, breakJournal }
   }
 
-  it('keeps the current content when the journal cannot be written', async () => {
+  it('does not touch the files when the journal cannot be written', async () => {
     const { ctx, mem, breakJournal } = await setup()
     const first = mem.history('a.md').at(-1)!.id
+    // Edited outside Aube: no journal row holds this content.
+    writeFileSync(path.join(ctx.paths.memory, 'a.md'), 'by hand')
     breakJournal()
+    const writeFile = vi.spyOn(fs, 'writeFile')
     await expect(mem.delete('a.md', { by: 'ui' })).rejects.toThrow(/disk full/)
     await expect(mem.write('a.md', 'three', { by: 'ui' })).rejects.toThrow(/disk full/)
     await expect(mem.restore(first, { by: 'ui' })).rejects.toThrow(/disk full/)
     await expect(mem.write('sub/new.md', 'new', { by: 'ui' })).rejects.toThrow(/disk full/)
-    expect(await mem.read('a.md')).toMatchObject({ text: 'two' })
+    expect(writeFile).not.toHaveBeenCalled()
+    expect(await mem.read('a.md')).toMatchObject({ text: 'by hand' })
     expect(readdirSync(ctx.paths.memory).sort()).toEqual(['MEMORY.md', 'a.md'])
   })
 
@@ -46,6 +52,16 @@ describe('memory when a step fails', () => {
     const { mem } = await setup()
     vi.spyOn(fs, 'rm').mockRejectedValueOnce(new Error('read-only'))
     await expect(mem.delete('a.md', { by: 'ui' })).rejects.toThrow(/read-only/)
+    expect(mem.history('a.md').map((e) => e.action)).toEqual(['write', 'write'])
+    expect(await mem.read('a.md')).toMatchObject({ text: 'two' })
+  })
+
+  it('does not journal a write or a restore that failed', async () => {
+    const { mem } = await setup()
+    const first = mem.history('a.md').at(-1)!.id
+    vi.spyOn(fs, 'writeFile').mockRejectedValue(new Error('ENOSPC'))
+    await expect(mem.write('a.md', 'three', { by: 'ui' })).rejects.toThrow(/ENOSPC/)
+    await expect(mem.restore(first, { by: 'ui' })).rejects.toThrow(/ENOSPC/)
     expect(mem.history('a.md').map((e) => e.action)).toEqual(['write', 'write'])
     expect(await mem.read('a.md')).toMatchObject({ text: 'two' })
   })
@@ -67,6 +83,23 @@ describe('settings', () => {
     const ctx = makeContext()
     await expect(ctx.config.save({ ...ctx.config.raw(), timezone: 'Europe/Pariss' })).rejects.toThrow(/timezone: unknown time zone/)
     await expect(ctx.config.save({ ...ctx.config.raw(), timezone: 'America/New_York' })).resolves.toMatchObject({ timezone: 'America/New_York' })
+  })
+
+  it('refuses a time zone reference that does not resolve to a known zone', async () => {
+    const ctx = makeContext()
+    const before = readFileSync(ctx.paths.config, 'utf8')
+    const save = () => ctx.config.save({ ...ctx.config.raw(), timezone: '${ZZ_TZ}' })
+    vi.stubEnv('ZZ_TZ', undefined)
+    await expect(save()).rejects.toThrow(/timezone: \$\{ZZ_TZ\} is unset or not a known time zone/)
+    vi.stubEnv('ZZ_TZ', 'Europe/Pariss')
+    const err = await save().catch((e: Error) => e)
+    expect(err).toBeInstanceOf(Error)
+    // The value of a variable never goes back to the browser.
+    expect((err as Error).message).not.toContain('Pariss')
+    expect(readFileSync(ctx.paths.config, 'utf8')).toBe(before)
+    vi.stubEnv('ZZ_TZ', 'America/New_York')
+    await expect(save()).resolves.toMatchObject({ timezone: '${ZZ_TZ}' })
+    expect(ctx.config.get().timezone).toBe('America/New_York')
   })
 })
 

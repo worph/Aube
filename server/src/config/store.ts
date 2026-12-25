@@ -1,8 +1,8 @@
 import { promises as fs, existsSync, readFileSync } from 'node:fs'
 import path from 'node:path'
 import YAML from 'yaml'
-import { ConfigSchema, literalSecrets, type AubeConfig } from '@aube/shared'
-import { interpolate } from './interpolate.js'
+import { ConfigSchema, isTimeZone, literalSecrets, type AubeConfig } from '@aube/shared'
+import { interpolate, interpolateString } from './interpolate.js'
 
 /**
  * `data/config.yaml`, validated, comment-preserving.
@@ -77,6 +77,10 @@ export class ConfigStore {
 
   private async write(next: unknown): Promise<AubeConfig> {
     const parsed = validate(next)
+    // The schema lets a `${VAR}` through. The message names the reference, never the value: it may be a secret.
+    if (!isTimeZone(interpolateString(parsed.timezone))) {
+      throw new ConfigRejected([`timezone: ${parsed.timezone} is unset or not a known time zone, expected an IANA name such as Europe/Paris`])
+    }
     let text = ''
     try {
       text = await fs.readFile(this.file, 'utf8')

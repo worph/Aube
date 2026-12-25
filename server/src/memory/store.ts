@@ -151,7 +151,8 @@ export class MemoryStore {
     const before = await this.rawBefore(abs)
     const total = (await this.totalBytes()) - (before?.length ?? 0) + buf.length
     if (total > cfg.max_total_mb * 1024 * 1024) throw new MemoryError(`memory would exceed its ${cfg.max_total_mb} MB limit`)
-    await this.replace(abs, before, buf, () => this.journal(rel, 'write', kind, before, buf, actor))
+    const entry = this.journal(rel, 'write', kind, before, buf, actor)
+    await this.applyJournaled(entry, () => this.putFile(abs, buf))
     return { path: rel, size: buf.length, created: !before }
   }
 
@@ -159,14 +160,8 @@ export class MemoryStore {
     const { rel, abs, kind } = this.resolve(input)
     const before = await this.rawBefore(abs)
     if (!before) throw new MemoryError(`no such memory file: ${rel}`)
-    // Journal first: once the file is gone, this row is the only copy of its content.
     const entry = this.journal(rel, 'delete', kind, before, null, actor)
-    try {
-      await fs.rm(abs)
-    } catch (err) {
-      this.unjournal(entry)
-      throw err
-    }
+    await this.applyJournaled(entry, () => fs.rm(abs))
     await this.pruneEmptyDirs(path.dirname(abs))
     return { path: rel }
   }
@@ -209,7 +204,8 @@ export class MemoryStore {
     const { rel, abs, kind } = this.resolve(v.path)
     const buf = v.encoding === 'utf8' ? Buffer.from(v.content, 'utf8') : Buffer.from(v.content, 'base64')
     const before = await this.rawBefore(abs)
-    await this.replace(abs, before, buf, () => this.journal(rel, 'restore', kind, before, buf, actor))
+    const entry = this.journal(rel, 'restore', kind, before, buf, actor)
+    await this.applyJournaled(entry, () => this.putFile(abs, buf))
     return { path: rel }
   }
 
@@ -237,21 +233,15 @@ export class MemoryStore {
     }
   }
 
-  /** Put `after` in place, then journal it; when journaling fails, the previous state comes back. */
-  private async replace(abs: string, before: Buffer | null, after: Buffer, journal: () => void): Promise<void> {
-    await this.putFile(abs, after)
+  /**
+   * Make the file change that journal row `entry` already records, and drop the row if it fails.
+   * The row comes first: once the file has changed, it may be the only copy of the old content.
+   */
+  private async applyJournaled(entry: number, change: () => Promise<void>): Promise<void> {
     try {
-      journal()
+      await change()
     } catch (err) {
-      try {
-        if (before) await this.putFile(abs, before)
-        else {
-          await fs.rm(abs, { force: true })
-          await this.pruneEmptyDirs(path.dirname(abs))
-        }
-      } catch (undoErr) {
-        this.ctx.log(`memory: could not undo an unjournaled change to ${abs}: ${(undoErr as Error).message}`)
-      }
+      this.unjournal(entry)
       throw err
     }
   }
@@ -285,7 +275,7 @@ export class MemoryStore {
     try {
       this.ctx.db.delete(schema.memoryJournal).where(eq(schema.memoryJournal.id, id)).run()
     } catch (err) {
-      this.ctx.log(`memory: journal entry #${id} records a delete that failed and could not be removed: ${(err as Error).message}`)
+      this.ctx.log(`memory: journal entry #${id} records a change that failed and could not be removed: ${(err as Error).message}`)
     }
   }
 

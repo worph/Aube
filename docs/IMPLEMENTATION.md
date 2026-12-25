@@ -134,7 +134,7 @@ addons:
 Settings saves are validated with zod, written atomically (temp file then rename) and keep
 comments. Values are read per run, so a change applies without a restart (except the port and the
 DB path). Secrets are only ever `${VAR}` references, and the API refuses a literal value in a
-field marked secret.
+field marked secret. `timezone` must be a known zone, also once a `${VAR}` in it is resolved.
 
 ## 4. Database
 
@@ -217,9 +217,10 @@ Normalisation of events and blocks, after `Event.parse` / `Block.parse` per item
   reject absolute paths, `..`, NUL and symlinks (`lstat` the target and each parent), and allow
   only `.md .png .jpg .jpeg .webp .gif`.
 - `write(path, content, by)`: text as UTF-8, images as base64 in the tool argument. Enforce the
-  caps, write to a temp file and rename, then journal. `delete` journals the full content first.
-  `restore(journal_id)` writes back that version the same way, as a new journal row. If journaling
-  fails, the previous content is put back.
+  caps, journal the full before and after, then write to a temp file and rename. `delete` journals
+  the full content first too. `restore(journal_id)` writes back that version the same way, as a new
+  journal row. If journaling fails, the file is not touched; if the file change fails, its journal
+  row is removed.
 - `MEMORY.md` is created on first boot with a header stating the rule ("context, never status",
   "one line per file"). Aube doesn't rebuild it. The backend and the chat are told to keep it
   current, and `memory_list` flags files missing from the index, so drift is visible without
