@@ -11,7 +11,8 @@ services:
   # ── the app ───────────────────────────────────────────────────────────────────────────
   # No route of its own: reachable from outside only through the AppShield gate below. On the
   # shared network because it calls other apps there: the LLM backend (e.g. Claude Code's
-  # OpenAI-compatible API), Beacon, and the MCP servers of notification add-ons.
+  # OpenAI-compatible API), Beacon, and the MCP servers of notification add-ons. There it answers
+  # only /health and the MCP endpoints (bearer); the UI and API answer on the `gate` network alone.
   aube-backend:
     image: ghcr.io/worph/aube:1.2.2
     container_name: aube-backend
@@ -24,6 +25,8 @@ services:
       TZ: $TZ
       AUBE_DATA_DIR: /data
       AUBE_PORT: "8080"
+      # This container's alias on the `gate` network: the only address serving the UI and API.
+      AUBE_UI_HOST: aube-ui
       # Links in notifications. Settings → Schedule → Public URL overrides it.
       AUBE_PUBLIC_URL: ${APP_URL:-https://aube-${APP_DOMAIN}}
       # Aube's own MCP endpoint (memory and briefs), shared with the beaconify sidecar.
@@ -36,7 +39,10 @@ services:
     volumes:
       - ${DATA_ROOT:-/DATA}/AppData/aube/:/data
     networks:
-      - pcs
+      pcs: {}
+      gate:
+        aliases:
+          - aube-ui
     cpu_shares: 80
     logging: *logging
     deploy:
@@ -118,7 +124,8 @@ services:
       - 80
     environment:
       TZ: $TZ
-      BACKEND_HOST: "aube-backend"
+      # The backend's alias on the private `gate` network; it refuses the UI and API elsewhere.
+      BACKEND_HOST: "aube-ui"
       BACKEND_PORT: "8080"
       LISTEN_PORT: "80"
       # SSO: a client of this app's own, which Maison registers at the box's
@@ -149,6 +156,7 @@ services:
       - aube-backend
     networks:
       - pcs
+      - gate
     cpu_shares: 80
     logging: *logging
     deploy:
@@ -161,6 +169,9 @@ networks:
   pcs:
     name: ${APP_NET:-pcs}
     external: true
+  # Private to this app: the AppShield gate and the backend, nothing else.
+  gate:
+    internal: true
 
 x-compose-app:
   schema_version: 2

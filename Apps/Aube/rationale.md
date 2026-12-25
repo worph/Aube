@@ -16,7 +16,10 @@ falls back to a plain home-screen shortcut, which cannot receive web push reliab
 - `/pwa/` holds only static, public files built into the image: `manifest.webmanifest` and the
   app icons (SVG and PNG). No data, no API, nothing written at runtime.
 - Every other path — the pages, the API, `/mcp`, the service worker — stays behind the gate.
-- The backend has no route and publishes no port; the gate is the only way in.
+- The backend has no route and publishes no port; the gate is the only way in to the pages and the
+  API. The two share a private network (`gate`), and the backend refuses both to connections from
+  anywhere else (`AUBE_UI_HOST`). On the shared `pcs` network it answers only `/health` and the two
+  MCP endpoints, each with its own bearer token.
 
 ## Alternatives considered
 

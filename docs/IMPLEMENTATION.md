@@ -396,8 +396,12 @@ notification. A typed URL lands on the Chat.
 
 ## 12. AppShield and beaconify
 
-- AppShield is the only published service: `BACKEND_HOST=aube`, `BACKEND_PORT=8080`, password or
+- AppShield is the only published service: `BACKEND_HOST=aube-ui`, `BACKEND_PORT=8080`, password or
   OIDC as on the box. Aube is single-user and has no login. It doesn't bind its port on the host.
+- `aube-ui` is the backend's alias on `gate`, a private network it shares with AppShield only.
+  `AUBE_UI_HOST=aube-ui` makes the backend refuse (403) the UI and API unless the connection is to
+  that address and from that network, so on `pcs` it answers only `/health`, `/mcp` and
+  `/mcp/admin`. Unset (dev, plain compose), every address serves everything.
 - The MCP endpoint is reached by the **beaconify** sidecar over the internal network
   (`BEACONIFY_UPSTREAM_URL=http://aube:8080/mcp`, `BEACONIFY_AUTH=Bearer ${AUBE_MCP_TOKEN}`) on
   the `pcs` network that Beacon probes. The token never appears in the announce manifest.
