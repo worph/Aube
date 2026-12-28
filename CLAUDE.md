@@ -16,7 +16,7 @@ npm run db:generate         # after editing server/src/db/schema.ts: new append-
 docker build -f deploy/Dockerfile -t aube:dev .
 ```
 
-Dev data lives in `./data` (gitignored) unless `AUBE_DATA_DIR` is set.
+Dev data lives in `server/data` (gitignored) unless `AUBE_DATA_DIR` is set.
 
 ## Layout
 

@@ -280,8 +280,8 @@ real run at a time), and to `mcp:unknown` otherwise.
 ### 8.1 One call
 
 `POST {base_url}/chat/completions` with `{model, messages, ...extra_body}` and, in tool mode
-`aube`, `tools` + `tool_choice: "auto"`. No streaming for runs. The chat uses `stream: true`
-through SSE, falling back to non-streaming if the backend refuses it.
+`aube`, `tools` + `tool_choice: "auto"`. No LLM call streams: `stream` is always
+`false`, for runs and for the chat. The chat route sends each finished row to the browser over SSE.
 
 Failure classes are generic HTTP, with one text check, because some backends (the `claude-code`
 API among them) report login failures in the body:
@@ -372,9 +372,10 @@ of the same date if there is one (headline + wake-up), and the master prompt, fe
 
 ### 11.1 `DayBand` component
 
-- A CSS grid of 1440 rows (one per minute) in a fixed-height scroll container, with a shared hour
-  gutter and **two lane columns**: events (solid fills) and plan (light tint, thin border).
-  Hour lines and labels every 60 rows. An item spans `grid-row: start_min+1 / end_min+1`.
+- A three-column CSS grid in a scroll container: a shared hour gutter and **two lane columns**,
+  events (solid fills) and plan (light tint, thin border). Hour lines and labels every 60 minutes.
+  Items are absolutely positioned in their lane: `top` and `height` are minutes × `PX_PER_MIN`
+  (1.1), with a minimum height of 20 px.
 - Overlaps **within a lane**: the standard sweep (sort by start, group into clusters of
   transitively overlapping items, assign each item the first free column in its cluster).
   Width = 1 / columns in the cluster. The two lanes never share columns.
@@ -403,7 +404,7 @@ notification. A typed URL lands on the Chat.
   that address and from that network, so on `pcs` it answers only `/health`, `/mcp` and
   `/mcp/admin`. Unset (dev, plain compose), every address serves everything.
 - The MCP endpoint is reached by the **beaconify** sidecar over the internal network
-  (`BEACONIFY_UPSTREAM_URL=http://aube:8080/mcp`, `BEACONIFY_AUTH=Bearer ${AUBE_MCP_TOKEN}`) on
+  (`BEACONIFY_UPSTREAM_URL=http://aube-backend:8080/mcp`, `BEACONIFY_AUTH=Bearer ${AUBE_MCP_TOKEN}`) on
   the `pcs` network that Beacon probes. The token never appears in the announce manifest.
 - The backend reaches `aube__memory_*` through its own Beacon connection. Aube doesn't configure
   the backend.
@@ -422,8 +423,9 @@ notification. A typed URL lands on the Chat.
   the MCP endpoint is refused even if named directly.
 - **Chat loop**: scripted model answers → tool rows, the confirmation round-trip, bounds, and
   reporting real work when a turn dies after a write (Touchstone §9.4).
-- **DayBand**: overlap layout per lane (2 and 3 columns, chains), lanes independent, clash
-  outline, all-day, midnight crossing, now-line only on today. Component tests with fixed times.
+- **DayBand**: `shared/test/dayband.test.ts` covers the pure logic: overlap layout within a lane
+  (2 and 3 columns, chains) and the initial scroll position. The rendering of the component (clash
+  outline, all-day chips, now-line) has no automated tests.
 - **Scheduler**: fake clock, catch-up on boot, DST switch dates for Europe/Paris.
 - **Settings**: comment-preserving save, secret refusal, Test against an unreachable URL.
 - **Live smoke** (manual, M1): one Preview against the real `claude-code` API on the box, checking
@@ -432,8 +434,8 @@ notification. A typed URL lands on the Chat.
 ## 14. Packaging
 
 - `deploy/Dockerfile`: multi-stage `node:22-slim`, buildx for amd64 + arm64 (the store requires
-  both). Image `rg.fr-par.scw.cloud/aptero/aube:<version>`. Release: tag, then bump
-  `Apps/Aube/docker-compose.yml`.
+  both). Image `ghcr.io/worph/aube:<version>`. Release: bump the versions, commit, then tag
+  `vX.Y.Z` and push both (see "Releasing" in the README).
 - Compose: `user: ${PUID}:${PGID}`, `TZ`, volume `/DATA/AppData/aube/:/data` (the image sets
   `AUBE_DATA_DIR=/data`; the plain compose mounts `./data:/data`). Without `PUID`/`PGID`, `user:`
   expands to `:` (Touchstone hit this).

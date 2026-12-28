@@ -137,7 +137,7 @@ npm install && npm run dev      # server on :8080, web on :5173 (proxies /api)
 npm test && npm run typecheck
 ```
 
-Data goes to `./data` (or `AUBE_DATA_DIR`). See [`CLAUDE.md`](./CLAUDE.md).
+Data goes to `server/data` (or `AUBE_DATA_DIR`). See [`CLAUDE.md`](./CLAUDE.md).
 
 ## Roadmap
 
