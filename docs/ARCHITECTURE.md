@@ -105,7 +105,7 @@ D   run_at     ──▶ morning run for D (sees the evening preview) ──▶ 
    text as the brief, with a generic title and a banner saying it isn't in the expected shape.
 2. `events`, `blocks` and `wake_up` are validated **per item**. An invalid item is dropped and counted ("2
    items could not be placed"). It never triggers a retry or loses the brief. If either list is
-   missing, its lane shows "nothing reported".
+   missing, its lane is left empty. With no events, blocks or wake-up time at all, the band is left out.
 
 **Fail-soft.**
 
